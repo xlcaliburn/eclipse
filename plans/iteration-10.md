@@ -1,4 +1,90 @@
-## Iteration 10 (in progress)
+## Iteration 10 — complete
+
+### Status: I10-M3 (combat theater + transitions) — done
+
+Implemented 10.5: **event replay**, built entirely as a presentation-layer
+view over the engine's already-complete `CombatEvent[]` log — no engine
+changes. `CombatScreen` now tracks a local `revealedCount` (how many of
+`combat.log`'s entries are currently shown), and a `useEffect` watching
+`combat.log.length` reveals newly-added entries one at a time on a timer
+budgeted to ~1.5s per round (`ROUND_REPLAY_BUDGET_MS`, clamped between 40ms
+and 220ms per event so both a 2-event and a 20-event round feel
+proportionate). Auto-resolve sets a ref flag that makes the very next
+log-length change skip straight to the full log (no animation, as today);
+`prefers-reduced-motion` (via a new `usePrefersReducedMotion` hook) does
+the same unconditionally; clicking anywhere in the theater fast-forwards
+the round currently replaying. The round-control buttons disable while
+replaying, so the player can't queue a second round mid-animation. The
+ship(s) named in the currently-revealing event get a CSS highlight
+(`combat-ship--firing`/`--hit`/`--miss`) via new `activeAttacker`/
+`activeTarget` props threaded into `CombatFleetView`. The play-by-play text
+log now renders `combat.log.slice(0, revealedCount)` instead of the full
+log — it reveals in lockstep with the theater, staying the source of
+truth. Hand + Ship actives + round-control buttons are now visually docked
+into one `.combat-command-bar` strip at the bottom.
+
+Implemented 10.6: `EndScreen` rewritten — victory shows the surviving
+fleet's silhouettes over a calm (existing) starfield background plus a
+soft green glow; defeat gets a pulsing red vignette; both show whatever
+run stats are actually derivable from existing `RunState` fields (systems
+explored, credits, intel, ships remaining) without adding any new
+tracking field to `RunState` (a genuine "ships lost" running counter would
+need one — see deviation below). Also corrected `EndScreen`'s stale
+pre-iteration-8 victory copy ("You beat the gauntlet — the GCDS falls",
+which stopped being true once boss variety and the two-act structure
+shipped) while touching the file for the visual pass. Phase transitions:
+a `.warp-transition` full-screen overlay flashes for 250ms on every
+`state.phase` change (App.tsx watches it via a ref+effect), skipped
+entirely under reduced motion.
+
+**Reduced-motion audit:** every animation introduced across all three
+milestones has a `@media (prefers-reduced-motion: reduce)` (or, for the
+two JS-timed cases — the combat replay and the warp transition — a
+`usePrefersReducedMotion()` check) that either removes the animation or
+skips the timed behavior outright: starfield drift/twinkle, silhouette
+damage flicker, map node pulses (boss/repair), the end-screen defeat
+vignette, the combat-ship hit-shake, the event replay's reveal timer, and
+the phase-transition overlay.
+
+Deviations / notes:
+- **"Ships lost" is not shown on the end screen** — the spec's stat list
+  (10.6: "fights won, credits earned, ships lost") needs cumulative
+  counters that don't exist in `RunState` today (only current fleet size
+  and current credits are available, not historical totals), and adding
+  them would be a `types.ts`/reducer change beyond "additive presentation
+  props." Showed what's actually derivable instead (systems explored,
+  current credits/intel, ships remaining) rather than fabricate numbers or
+  add engine state this iteration wasn't scoped to touch.
+- The visual vocabulary table in 10.5 (tracer lines, shield-ripple arcs,
+  floating "−N" damage numbers, destruction break-apart animation,
+  missile-phase arcing tracers, flak/chaff intercept sparks, card/active
+  banner strips) is **not implemented** — all of it needs either real
+  pixel coordinates between ship cards (same blocker as the starchart's
+  constellation lines in M2) or a much larger animation-choreography
+  system, and I judged that too large and too unverifiable-by-me to
+  attempt blind. What shipped instead — progressive log reveal + a
+  same-ship highlight flash + click-to-fast-forward — is a real, working
+  "replay" in the sense the spec cares about (event-driven, not
+  engine-driven; auto-resolve-skippable; reduced-motion-safe) but a
+  materially smaller visual vocabulary than the spec's table. Flagging
+  this as the single biggest scope gap in the iteration.
+- Per the user's standing instruction, no browser verification was
+  performed — everything above is unverified by eye, same caveat as M1/M2.
+  `npm test` (268 tests, unchanged from M2), `tsc -b`, and `vite build` are
+  all green; no existing test was modified.
+
+**Iteration 10 definition of done, revisited:** `npm test` stayed green
+and untouched throughout (268 tests, only 4 of which — `sectorName` — are
+new, exactly matching the guardrail); auto-resolve is unchanged in speed
+(it always was, and still is, instant — the replay only affects
+step-by-step `Next round`); reduced-motion yields an instant, calm version
+of every screen per the audit above. The one part of "definition of done"
+not fully met is the combat theater's visual richness — a mid-combat
+screenshot will read as reskinned-and-functional rather than as
+spectacular as the spec's full tracer/particle vocabulary would have
+produced; see the deviation above.
+
+---
 
 ### Status: I10-M2 (iconography + starchart) — done
 
