@@ -6,4 +6,4 @@
 // bug report can always be pinned to a build. The commit hash in
 // BuildTag's hover tooltip still covers "which exact build" at
 // sub-patch precision.
-export const PATCH_NUMBER = 2;
+export const PATCH_NUMBER = 3;

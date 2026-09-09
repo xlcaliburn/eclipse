@@ -1,5 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { DailyRecord } from '../game/persistence';
+import { PATCH_NUMBER } from '../patchNumber';
+import { PATCH_NOTES } from '../patchNotes';
+import { PatchNotesPopup } from './PatchNotesPopup';
 import { SeedEntry } from './SeedEntry';
 import { useCopyToClipboard } from './useCopyToClipboard';
 import { useIsCompact } from './useIsCompact';
@@ -32,6 +35,50 @@ function wasInstallHintDismissed(): boolean {
   } catch {
     return false; // privacy mode / storage disabled — just show it every time rather than crash
   }
+}
+
+// 2026-09-09 ("for new patches, if the user has not seen it, do a
+// popup... it will only show the latest change since the last login,
+// and once dismissed, it shouldn't show up again until the next
+// update"): same fail-soft-localStorage shape as the install hint above
+// — one stored number (the highest PATCH_NUMBER this browser has
+// dismissed notes for), compared against the live PATCH_NUMBER
+// (patchNumber.ts) on boot. Only ever shows the CURRENT patch's notes
+// (patchNotes.ts) — never a backlog spanning several missed versions,
+// even if this browser skipped straight from patch 2 to patch 5.
+const LAST_SEEN_PATCH_KEY = 'eclipse.lastSeenPatch.v1';
+
+function getLastSeenPatch(): number | null {
+  try {
+    const raw = localStorage.getItem(LAST_SEEN_PATCH_KEY);
+    return raw === null ? null : Number(raw);
+  } catch {
+    return null; // privacy mode / storage disabled — see the shouldShowPatchNotes note below
+  }
+}
+
+function markPatchSeen(patch: number): void {
+  try {
+    localStorage.setItem(LAST_SEEN_PATCH_KEY, String(patch));
+  } catch {
+    // fail soft — the popup just won't stay dismissed between visits, same as the install hint
+  }
+}
+
+// No stored value reads two different ways depending on WHY it's
+// missing: a brand-new player (no save at all) has nothing to "catch up
+// on" — LandingScreen's mount effect silently marks today's patch seen
+// for them (a read-only check here keeps this function itself free of
+// side effects) so their next actual update shows real notes, not a
+// popup before they've even started a run. A RETURNING player (a save
+// exists) with no stored value just predates this feature — treat that
+// the same as "behind," so they see the current patch's notes once,
+// exactly like anyone who missed an update.
+function shouldShowPatchNotes(hasSave: boolean): boolean {
+  if (!(PATCH_NUMBER in PATCH_NOTES)) return false; // nothing authored for this patch yet
+  const lastSeen = getLastSeenPatch();
+  if (lastSeen === null) return hasSave;
+  return lastSeen < PATCH_NUMBER;
 }
 
 interface LandingScreenProps {
@@ -80,7 +127,23 @@ export function LandingScreen({
   const [installHintDismissed, setInstallHintDismissed] = useState(
     () => isRunningInstalled() || wasInstallHintDismissed(),
   );
+  const [showPatchNotes, setShowPatchNotes] = useState(() => shouldShowPatchNotes(hasSave));
   const isCompact = useIsCompact();
+
+  // A brand-new player (no save at all) has nothing to "catch up on" —
+  // start their lastSeenPatch tracking here, silently, rather than
+  // showing them a popup for changes that predate their first run. Runs
+  // once; `hasSave`/`getLastSeenPatch` are both fixed for this
+  // component's lifetime (hasSave never changes after App.tsx's initial
+  // load, and this effect is the only writer besides dismissPatchNotes).
+  useEffect(() => {
+    if (!hasSave && getLastSeenPatch() === null) markPatchSeen(PATCH_NUMBER);
+  }, [hasSave]);
+
+  function dismissPatchNotes() {
+    setShowPatchNotes(false);
+    markPatchSeen(PATCH_NUMBER);
+  }
 
   function dismissInstallHint() {
     setInstallHintDismissed(true);
@@ -93,6 +156,9 @@ export function LandingScreen({
 
   return (
     <div className="landing-screen">
+      {showPatchNotes && (
+        <PatchNotesPopup patchNumber={PATCH_NUMBER} notes={PATCH_NOTES[PATCH_NUMBER]} onClose={dismissPatchNotes} />
+      )}
       {isCompact && !installHintDismissed && (
         <div className="install-hint">
           <button
