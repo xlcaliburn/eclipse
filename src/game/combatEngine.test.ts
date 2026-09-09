@@ -21,7 +21,8 @@ import {
   unissueOrder,
   useActive,
 } from './combatEngine';
-import type { EnemyDef, ShipStats } from './types';
+import { deriveFleetForCombat } from './ship';
+import type { EnemyDef, PlayerShipState, ShipStats } from './types';
 
 function blankStats(overrides: Partial<ShipStats> = {}): ShipStats {
   return {
@@ -629,6 +630,30 @@ describe('passive arsenal (iteration 7)', () => {
     state = advanceRound(state); // cannon round 1
     const roll = state.log.find((e) => e.kind === 'roll' && e.side === 'player') as { shield: number };
     expect(roll.shield).toBe(0);
+  });
+
+  // Iteration 65.5 (the Breaker): a full-stack fixture, fed through the real
+  // deriveFleetForCombat (not a hand-built ShipStats) — an engine-level pin
+  // that effectiveShield actually drops by 1 with the commander, all else
+  // equal, confirming the "zero engine change" claim (fireShip already
+  // consumed ship.stats.shieldPierce before this iteration).
+  it('the Breaker: effectiveShield is 1 lower than the same fight without the commander', () => {
+    const rawFleet: PlayerShipState[] = [{ frameId: 'cruiser', equipped: ['ion'], damage: 0, upgrades: [] }];
+    const foe = enemy({}, { hp: 10, shield: 3 });
+
+    const plainInput = deriveFleetForCombat(rawFleet, undefined);
+    let plainState = initCombat(plainInput, foe, 5);
+    plainState = advanceRound(plainState); // missile (no-op)
+    plainState = advanceRound(plainState); // cannon round 1
+    const plainRoll = plainState.log.find((e) => e.kind === 'roll' && e.side === 'player') as { shield: number };
+
+    const breakerInput = deriveFleetForCombat(rawFleet, 'breaker');
+    let breakerState = initCombat(breakerInput, foe, 5);
+    breakerState = advanceRound(breakerState); // missile (no-op)
+    breakerState = advanceRound(breakerState); // cannon round 1
+    const breakerRoll = breakerState.log.find((e) => e.kind === 'roll' && e.side === 'player') as { shield: number };
+
+    expect(breakerRoll.shield).toBe(plainRoll.shield - 1);
   });
 
   it('arc projector: one hit blasts every alive enemy ship for the AoE amount', () => {
@@ -1720,7 +1745,7 @@ describe('Alpha doctrine (iteration 28)', () => {
   });
 });
 
-describe('Forewarned (iteration 51.1, Spymaster CombatOrderOptions.openingComputerBonus)', () => {
+describe('Forewarned (iteration 51.1, the Corsair\'s CombatOrderOptions.openingComputerBonus — 65.4 transferred it from the Spymaster)', () => {
   it('adds the bonus to player computer during round 0 and round 1, gone by round 2', () => {
     const fleet = [
       {

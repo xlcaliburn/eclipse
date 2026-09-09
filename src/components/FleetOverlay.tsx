@@ -10,6 +10,7 @@ import {
   equipBlockReason,
   equippedPower,
   formatStatLine,
+  isMercenary,
   playerShipLabel,
   powerBudget,
   unequipBlockReason,
@@ -85,8 +86,9 @@ function fleetBody(
         const power = equippedPower(ship.equipped);
         // 58.3: powerBudget (innate + any carried reactor's grant) —
         // getFrame(...).power alone would silently hide a reactor's
-        // contribution here, same reasoning as FleetPanel's card.
-        const budget = powerBudget(ship.frameId, ship.equipped);
+        // contribution here, same reasoning as FleetPanel's card. 67.1:
+        // also passes ship.mark, since a mark now carries its own grant.
+        const budget = powerBudget(ship.frameId, ship.equipped, ship.mark);
         const outspeeding =
           outspeedFastestEnemyInitiative !== undefined &&
           qualifiesForOutspeed(stats.initiative, outspeedFastestEnemyInitiative, outspeedGap);
@@ -105,6 +107,16 @@ function fleetBody(
                 )}
                 {playerShipLabel(fleet, shipIndex)}
               </span>
+              {/* Iteration 65.2: same fights-remaining note as FleetPanel's
+                  ship-card — see its comment. */}
+              {isMercenary(ship) && (ship.mercenaryFightsLeft ?? 1) > 1 && (
+                <span
+                  className="ship-card__mercenary"
+                  title="A hired escort — leaves the fleet once its remaining fights are used up."
+                >
+                  Hired — {ship.mercenaryFightsLeft} fights left
+                </span>
+              )}
               <span className="ship-card__stats">{formatStatLine(stats, ship.damage)}</span>
               {/* 2026-08-13: same over-repair-bank visibility as FleetPanel's
                   ship-card (see its comment) — this modal is the one the
@@ -137,7 +149,7 @@ function fleetBody(
                 equipped={ship.equipped}
                 onUnequip={onUnequip ? (partId) => onUnequip(shipIndex, partId) : undefined}
                 unequipBlockReason={
-                  onUnequip ? (partId) => unequipBlockReason(ship.frameId, ship.equipped, partId) : undefined
+                  onUnequip ? (partId) => unequipBlockReason(ship.frameId, ship.equipped, partId, ship.mark) : undefined
                 }
               />
               {/* 2026-08-12: install-from-inventory, scoped to THIS ship —

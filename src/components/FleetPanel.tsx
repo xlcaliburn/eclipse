@@ -12,6 +12,7 @@ import {
   equipBlockReason,
   equippedPower,
   equippedPowerGen,
+  isMercenary,
   playerShipLabel,
   powerBudget,
   unequipBlockReason,
@@ -135,6 +136,18 @@ export function FleetPanel({
                 {playerShipLabel(fleet, shipIndex)}
                 {/* Iteration 18: named ships need the frame stated somewhere. */}
                 <span className="ship-card__frame">{frameDisplayName(ship.frameId, ship.mark)}</span>
+                {/* Iteration 65.2: a Merchant hire lasts 3 fights instead of
+                    1 — surface the counter once it's actually informative
+                    (a 1-fight hire's own name, "Mercenary escort", already
+                    says everything a "1 fight left" badge would). */}
+                {isMercenary(ship) && (ship.mercenaryFightsLeft ?? 1) > 1 && (
+                  <span
+                    className="ship-card__mercenary"
+                    title="A hired escort — leaves the fleet once its remaining fights are used up."
+                  >
+                    Hired — {ship.mercenaryFightsLeft} fights left
+                  </span>
+                )}
                 {(ship.kills ?? 0) > 0 && (
                   <span
                     className="ship-card__kills"
@@ -204,7 +217,7 @@ export function FleetPanel({
               // silently hide a carried reactor's grant. reactorGen is
               // split out to recover the frame's own flat number
               // (`budget - reactorGen`) for PowerPipRow's `base` prop.
-              const budget = powerBudget(ship.frameId, ship.equipped);
+              const budget = powerBudget(ship.frameId, ship.equipped, ship.mark);
               const reactorGen = equippedPowerGen(ship.equipped);
               const emptyAugmentSlots = upgradeCapFor(ship, commanderId) - ship.upgrades.length;
               // 2026-08-12: the power fraction used to render twice when
@@ -232,7 +245,7 @@ export function FleetPanel({
                     layout={layout}
                     equipped={ship.equipped}
                     onUnequip={(partId) => onUnequip(shipIndex, partId)}
-                    unequipBlockReason={(partId) => unequipBlockReason(ship.frameId, ship.equipped, partId)}
+                    unequipBlockReason={(partId) => unequipBlockReason(ship.frameId, ship.equipped, partId, ship.mark)}
                   />
                   {!collapsibleParts && powerRow}
                 </>

@@ -518,6 +518,79 @@ describe('resolveEventChoice — salvage-claim', () => {
   });
 });
 
+// Iteration 65.3: "event choices never raise heat" generalizes the old
+// salvage-claim-only Spymaster hook (tested above) to every heat-priced
+// event option — the eventHeat() helper. Every positive addHeat site gets
+// its own pin here; the two NEGATIVE (heat-reducing) sites must keep
+// working unconditionally, Spymaster included — that's the one way to get
+// this backwards.
+describe('eventHeat (iteration 65.3): the Spymaster never gains heat from an event, but still loses it', () => {
+  it('relic-signal (take the fragment): no heat for the Spymaster, normal heat for anyone else', () => {
+    const spymaster = resolveEventChoice('relic-signal', 1, baseState({ heat: 0, commanderId: 'spymaster' }), fixedRng([]));
+    expect(spymaster.state.heat).toBe(0);
+    const plain = resolveEventChoice('relic-signal', 1, baseState({ heat: 0 }), fixedRng([]));
+    expect(plain.state.heat).toBe(1);
+  });
+
+  it('relic-core (take the final fragment by force): no heat for the Spymaster, +2 for anyone else', () => {
+    const spymaster = resolveEventChoice('relic-core', 2, baseState({ heat: 0, commanderId: 'spymaster' }), fixedRng([]));
+    expect(spymaster.state.heat).toBe(0);
+    const plain = resolveEventChoice('relic-core', 2, baseState({ heat: 0 }), fixedRng([]));
+    expect(plain.state.heat).toBe(2);
+  });
+
+  it('customs-checkpoint (slip past the picket): no heat for the Spymaster, +1 for anyone else', () => {
+    const spymaster = resolveEventChoice(
+      'customs-checkpoint',
+      1,
+      baseState({ heat: 0, commanderId: 'spymaster' }),
+      fixedRng([]),
+    );
+    expect(spymaster.state.heat).toBe(0);
+    const plain = resolveEventChoice('customs-checkpoint', 1, baseState({ heat: 0 }), fixedRng([]));
+    expect(plain.state.heat).toBe(1);
+  });
+
+  it('derelict-flotilla (cut a hull free): no heat for the Spymaster, +1 for anyone else', () => {
+    const spymaster = resolveEventChoice(
+      'derelict-flotilla',
+      1,
+      baseState({ heat: 0, commanderId: 'spymaster', act: 2 }),
+      fixedRng([0.1]),
+    );
+    expect(spymaster.state.heat).toBe(0);
+    const plain = resolveEventChoice('derelict-flotilla', 1, baseState({ heat: 0, act: 2 }), fixedRng([0.1]));
+    expect(plain.state.heat).toBe(1);
+  });
+
+  // blackout-run's two options are heat REDUCTIONS — the one rule eventHeat
+  // must never suppress, for the Spymaster or anyone else. This is the
+  // regression pin for the delta>0 guard specifically.
+  it('blackout-run (go dark): still reduces heat for the Spymaster, same as everyone else', () => {
+    const spymaster = resolveEventChoice(
+      'blackout-run',
+      1,
+      baseState({ heat: 3, credits: 10, commanderId: 'spymaster' }),
+      fixedRng([]),
+    );
+    expect(spymaster.state.heat).toBe(0); // 3 - 3, clamped at MIN_HEAT
+    const plain = resolveEventChoice('blackout-run', 1, baseState({ heat: 3, credits: 10 }), fixedRng([]));
+    expect(plain.state.heat).toBe(0);
+  });
+
+  it('blackout-run (push the reactor): still reduces heat for the Spymaster, same as everyone else', () => {
+    const spymaster = resolveEventChoice(
+      'blackout-run',
+      2,
+      baseState({ heat: 3, commanderId: 'spymaster' }),
+      fixedRng([]),
+    );
+    expect(spymaster.state.heat).toBe(1); // 3 - 2
+    const plain = resolveEventChoice('blackout-run', 2, baseState({ heat: 3 }), fixedRng([]));
+    expect(plain.state.heat).toBe(1);
+  });
+});
+
 describe('resolveEventChoice — militia-requisition', () => {
   it('option 0: refusing changes nothing', () => {
     const s0 = baseState();
@@ -728,7 +801,7 @@ describe('describeRequirement', () => {
       'requires every ship at initiative 2+',
     );
     expect(describeRequirement({ kind: 'anyShipComputerAtLeast', value: 3 })).toBe(
-      'requires a ship with computer 3+',
+      'requires a ship with accuracy 3+',
     );
     expect(describeRequirement({ kind: 'creditsAtLeast', value: 6 })).toBe('requires 6+ credits');
   });

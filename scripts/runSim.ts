@@ -168,7 +168,7 @@ console.log(`Full-run simulation (act 1 + act 2) — ${RUNS} runs per commander,
 const baseline = summarize('Baseline (auto-picked commander)', runFor(ARCHETYPES.balanced, undefined));
 printReport(baseline);
 
-const COMMANDERS: CommanderId[] = ['merchant', 'engineer', 'spymaster', 'admiral', 'warlord'];
+const COMMANDERS: CommanderId[] = ['merchant', 'engineer', 'spymaster', 'admiral', 'warlord', 'corsair', 'breaker'];
 const commanderReports = COMMANDERS.map((id) => summarize(id, runFor(ARCHETYPES.balanced, id)));
 for (const r of commanderReports) printReport(r);
 

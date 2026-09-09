@@ -45,9 +45,16 @@ export interface PolicyConfig {
 // the shrunk innate budgets (58.1) now actually have to pay for. Kept dumb
 // and honest, per the spec's own instruction — no lookahead, just "buy a
 // reactor early, once, like everything else on this list."
+// Iteration 67.2: 'reactor1' (Fission, +3/3cr) inserted immediately before
+// 'reactor2' everywhere the latter appears — with reactors now drawn into
+// their own guaranteed shop slot (not a 1-of-17 shared draw), the agent
+// buys whichever reactor it sees FIRST in priority order, no lookahead:
+// reactor1 is both cheaper and (per 67.2's tier odds) far more likely to be
+// what's actually on offer, so it leads.
 const BASE_PART_PRIORITY: PartId[] = [
   'plasma',
   'comp2',
+  'reactor1',
   'reactor2',
   'hull1',
   'plasma',
@@ -90,7 +97,22 @@ export const ARCHETYPES: Record<string, PolicyConfig> = {
     // systems/universal slot to carry one (frames.ts's documented
     // exception), so this only ever lands on Interceptor/Aegis, but the
     // list stays honest about wanting one when a hull can take it.
-    partPriority: ['lure', 'hull2', 'shield2', 'reactive', 'plasma', 'reactor2', 'hull2', 'shield2', 'hull3', 'shield3', 'plasma'],
+    // 67.2: reactor1 inserted immediately before reactor2 (see
+    // BASE_PART_PRIORITY's comment).
+    partPriority: [
+      'lure',
+      'hull2',
+      'shield2',
+      'reactive',
+      'plasma',
+      'reactor1',
+      'reactor2',
+      'hull2',
+      'shield2',
+      'hull3',
+      'shield3',
+      'plasma',
+    ],
     // Aegis (legendary, innate taunt) is this archetype's own doctrine
     // taken to its logical endpoint — added last since it's only ever
     // reachable act-2-shipyard, late.
@@ -103,7 +125,21 @@ export const ARCHETYPES: Record<string, PolicyConfig> = {
     label: 'Alpha-missile (racks + flak)',
     // 58.6: reactor2 after the opening torpedo — this archetype buys epic
     // torpedoes/comp3 down the list, same reasoning as BASE_PART_PRIORITY.
-    partPriority: ['missile', 'torpedo', 'reactor2', 'flak', 'missile', 'comp2', 'torpedo', 'hull1', 'comp3', 'flak2', 'torpedo'],
+    // 67.2: reactor1 inserted immediately before reactor2.
+    partPriority: [
+      'missile',
+      'torpedo',
+      'reactor1',
+      'reactor2',
+      'flak',
+      'missile',
+      'comp2',
+      'torpedo',
+      'hull1',
+      'comp3',
+      'flak2',
+      'torpedo',
+    ],
     // Gunboat's 3 dedicated weapon slots are a direct fit for a
     // volume-of-fire doctrine, missile or cannon alike.
     framePriority: ['interceptor', 'corvette', 'gunboat'],
@@ -115,7 +151,21 @@ export const ARCHETYPES: Record<string, PolicyConfig> = {
     label: 'Outspeed (init ladder + drives)',
     // 58.6: reactor2 after the first 'plasma' — same reasoning as the other
     // epic-buying archetypes above (this one also reaches comp3).
-    partPriority: ['init3', 'ion', 'comp2', 'init2', 'plasma', 'reactor2', 'hull1', 'shield1', 'comp3', 'init2', 'plasma'],
+    // 67.2: reactor1 inserted immediately before reactor2.
+    partPriority: [
+      'init3',
+      'ion',
+      'comp2',
+      'init2',
+      'plasma',
+      'reactor1',
+      'reactor2',
+      'hull1',
+      'shield1',
+      'comp3',
+      'init2',
+      'plasma',
+    ],
     // Destroyer (epic, base initiative 3 — the highest below Valkyrie) is
     // this archetype's doctrine as a hull identity, not just a part stack.
     framePriority: ['interceptor', 'corvette', 'destroyer'],
@@ -163,10 +213,17 @@ export const ARCHETYPES: Record<string, PolicyConfig> = {
 // Commander-specific route-score deltas, ported verbatim from the old
 // actRun.ts's chooseNode switch — kept here (not agent.ts) so the whole
 // route-scoring table lives in one data-shaped place.
+// Iteration 65.7: the reworked Spymaster is the event-node mirror of the
+// Merchant's shop bias — bumped 5 -> 30 to match that magnitude (the
+// Merchant's own shop/shipyard number), per the user's own framing of the
+// rework ("spymaster should... have a bonus for events in the same way
+// that merchants has a bias towards shops"). The Corsair/Breaker get no
+// route bias at all — both are passive fleet-stat/signature-stock perks,
+// route-neutral by construction.
 export const COMMANDER_ROUTE_BIAS: Partial<Record<CommanderId, Partial<Record<'combat' | 'elite' | 'shop' | 'shipyard' | 'event', number>>>> = {
   merchant: { shop: 30, shipyard: 30, combat: -15 },
   engineer: { combat: 20, elite: 10 },
-  spymaster: { event: 5 },
+  spymaster: { event: 30 },
   admiral: { elite: 15 },
 };
 

@@ -33,7 +33,7 @@ import {
 } from '../../src/game/reducer';
 import type { RunAction } from '../../src/game/reducer';
 import { mulberry32 } from '../../src/game/rng';
-import { canEquip, deriveStats, flagshipMissingRequiredParts, upgradeRedundantOn } from '../../src/game/ship';
+import { canEquip, deriveStats, flagshipMissingRequiredParts, isMercenary, upgradeRedundantOn } from '../../src/game/ship';
 import type { PartId, PlayerShipState, RunState } from '../../src/game/types';
 import type { PolicyConfig } from './policy';
 import { COMMANDER_ROUTE_BIAS, DEFAULT_PROTOCOL_INDEX } from './policy';
@@ -264,7 +264,7 @@ function pickNode(state: RunState, config: PolicyConfig, commanderId: CommanderI
 // not a slot-legality rule (a mercenary CAN physically carry a lot by the
 // typed-slot math; it's just never allowed to, same as EQUIP's own guard).
 function canFit(ship: PlayerShipState, partId: PartId, protocols: RunState['protocols'], commanderId: CommanderId | undefined): boolean {
-  if (ship.mercenary && partId === COMMODITY_LOT_PART_ID) return false;
+  if (isMercenary(ship) && partId === COMMODITY_LOT_PART_ID) return false;
   return canEquip(ship.frameId, ship.equipped, partId, ship.upgrades, protocols, commanderId, ship.mark);
 }
 

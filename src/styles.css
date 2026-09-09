@@ -1580,6 +1580,37 @@ h3 .info-dot,
   margin-top: 16px;
 }
 
+/* 2026-09-08 (player report: "next round button is super jittery"): the
+   priority-target hint and the convergence countdown/status line both sit
+   directly above the Next round button and both mount/unmount/change-length
+   as a fight goes on — the convergence line especially, since its text
+   changes every single round once active ("in 2 rounds" -> "in 1 round" ->
+   a growing, uncapped "+N accuracy"). Reserving a fixed-height flex slot for
+   both (rather than letting them come and go as plain paragraphs) means the
+   button's position never depends on which of the 0/1/2 possible hints is
+   showing this round, or how long its text is. min-height covers both
+   lines showing at once (priority-lock CAN coexist with convergence); a
+   single hint (or none) is simply centered in the same reserved band rather
+   than pinned to its top. nowrap + ellipsis stops the convergence number
+   from ever wrapping to a 2nd line as it grows across a very long fight —
+   truncating an extreme value beats reflowing everything below it. */
+.combat-screen__hints {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  min-height: 42px;
+}
+
+.combat-priority-hint,
+.combat-convergence-hint {
+  margin: 0;
+  line-height: 19px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .combat-log__line--card {
   color: var(--accent);
   font-weight: 600;
@@ -1624,6 +1655,21 @@ h3 .info-dot,
   font-size: 11px;
   color: var(--text-dim);
   font-style: italic;
+}
+
+/* Iteration 65.3 (Foreknowledge): a dim one-line addendum under an option
+   (or, inside a picker, under each candidate) — Spymaster-only, never a
+   layout change for anyone else. */
+.event-screen__foreknowledge {
+  font-size: 11px;
+  max-width: 220px;
+}
+
+.event-screen__part-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
 }
 
 .event-screen__picker {
@@ -3208,11 +3254,39 @@ h3 .info-dot,
   animation: none;
 }
 
-.end-screen__fleet {
-  display: flex;
-  justify-content: center;
-  gap: 16px;
-  margin: 20px 0;
+/* Postgame Hangar (iteration 66) — replaces the old victory-only silhouette
+   row (bare FrameSilhouette icons, no loadout) with an actual per-ship
+   loadout recap, built for a screenshot
+   ("Mostly for sending screenshots" — tester feedback). A grid rather than
+   a single column so a typical 3-5 ship fleet reads as one compact block
+   at desktop widths instead of a long scroll; still one column on a narrow
+   viewport since each card just wraps like any other flex/grid item. Cards
+   reuse ship-card's header/name/frame/kills classes for visual consistency
+   with FleetPanel/FleetOverlay, but deliberately aren't `.ship-card` itself
+   — that class carries `cursor: pointer` for its normal role as a
+   clickable ship-select target, which would be misleading here (nothing
+   in this recap is interactive). */
+.end-screen__hangar {
+  margin: 24px 0;
+  text-align: left;
+}
+
+.end-screen__hangar-title {
+  text-align: center;
+  margin: 0 0 12px;
+}
+
+.end-screen__hangar-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+}
+
+.hangar-card {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+  background: var(--panel);
 }
 
 /* Block-level (not inline-grid) and shrink-wrapped: inline-grid put the
@@ -3743,6 +3817,16 @@ h3 .info-dot,
   font-family: var(--font-mono);
   font-size: 11px;
   color: var(--accent);
+  margin-left: 8px;
+}
+
+/* Iteration 65.2: a Merchant hire's fights-remaining counter — same shape
+   as .ship-card__kills/.ship-card__bank, dim rather than colored since it's
+   informational, not a bonus or a threat. */
+.ship-card__mercenary {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-dim);
   margin-left: 8px;
 }
 

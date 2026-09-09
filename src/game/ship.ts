@@ -249,6 +249,19 @@ export function deriveFleetStats(fleet: PlayerShipState[], commanderId?: Command
     if (auraShield > 0) stats = { ...stats, shield: stats.shield + auraShield };
     if (auraComputer > 0) stats = { ...stats, computer: stats.computer + auraComputer };
     if (auraInit > 0) stats = { ...stats, initiative: stats.initiative + auraInit };
+    // Iteration 65 (the Corsair, tempo): +1 initiative, every ship, flat —
+    // folded in here (not a combat-engine hook) so it reaches Outspeed
+    // qualification/activation order for free, same reasoning as every
+    // aura/ace bonus above.
+    if (commanderId === 'corsair') stats = { ...stats, initiative: stats.initiative + 1 };
+    // Iteration 65 (the Breaker, pierce): enemy piloting counts as 1 lower
+    // against this fleet — combatEngine.ts's fireShip already subtracts
+    // ship.stats.shieldPierce from the target's shield (floored at 0), so
+    // this is the entire engine-facing change; stacks with any part-level
+    // shieldPierce (the Gauss lance) exactly like that existing pierce
+    // does. Enemy fleets never derive with a commanderId, so this is
+    // player-only by construction.
+    if (commanderId === 'breaker') stats = { ...stats, shieldPierce: (stats.shieldPierce ?? 0) + 1 };
     return stats;
   });
 }
@@ -364,7 +377,7 @@ export function everyShipAtUpgradeCap(fleet: PlayerShipState[], commanderId: Com
 // provided, it shows "current/max" (FleetOverlay's real fleet snapshot).
 export function formatStatLine(stats: ShipStats, damage?: number): string {
   const hp = damage === undefined ? `${stats.hp}` : `${Math.max(0, stats.hp - damage)}/${stats.hp}`;
-  return `HP ${hp} · Init ${stats.initiative} · Comp ${stats.computer} · Piloting ${stats.shield}`;
+  return `HP ${hp} · Init ${stats.initiative} · Acc ${stats.computer} · Piloting ${stats.shield}`;
 }
 
 // A slotless expansion bay upgrade pushes a ship's usable slot count past
@@ -394,6 +407,30 @@ export function formatStatLine(stats: ShipStats, damage?: number): string {
 // no special-casing needed. Threaded as a trailing optional param (not a
 // full ship object) so every existing positional call site keeps compiling
 // unchanged; only the few that actually have a marked ship in hand pass it.
+// Iteration 67.1: a hull mark grants power alongside its slot — the
+// tester's "upgrading a ship should give it more power" — keyed off the
+// FRAME's rarity, D1's literal reading: rare+ II is +1 total, III is +3
+// total (+1 then +2 more); common II is +0 (a slot-only purchase, same as
+// today), III is +1. Every number stays under the smallest reactor (Fission,
+// +3) — a mark buys ROOM with a little power attached, never a substitute
+// for actually fitting a reactor.
+export const MARK_POWER: Record<'rarePlus' | 'common', Record<2 | 3, number>> = {
+  rarePlus: { 2: 1, 3: 3 },
+  common: { 2: 0, 3: 1 },
+};
+
+// D2 (CONFIRMED): the Flagship (frameId === 'cruiser') is classified rare+
+// for this purpose via an explicit exception — its `rarity: 'common'` field
+// (frames.ts) is a documented placeholder ("never sold — the starting ship,
+// rarity is unused but required"), not a real tier, so it must NOT be read
+// for this classification. Every other frame's `rarity` is real and used
+// as-is, mirroring 58.1's own Bastion/Flagship exceptions.
+export function markPowerBonus(frameId: FrameId, mark?: 2 | 3): number {
+  if (!mark) return 0; // mark I (absent) grants nothing — only II/III do
+  const tier = frameId === 'cruiser' || getFrame(frameId).rarity !== 'common' ? 'rarePlus' : 'common';
+  return MARK_POWER[tier][mark];
+}
+
 export function effectiveSlotLayout(
   frameId: FrameId,
   upgrades: UpgradeId[],
@@ -455,12 +492,15 @@ export function equippedPowerGen(equipped: PartId[]): number {
 // (layoutFeasibility below) and UI display alike, must call this rather
 // than reading `getFrame(id).power` directly, or a reactor's grant would
 // silently not display/enforce. Deliberately NOT `effectiveSlotLayout`'s
-// bonus-slot-aware layout — a bay/Lone-flagship/Warlord bonus slot could
-// itself HOLD a reactor (ordinary equip legality), but the bonus slot's
-// mere existence grants no power of its own, same asymmetry
-// effectiveSlotLayout's own comment already documents for the slot side.
-export function powerBudget(frameId: FrameId, equipped: PartId[]): number {
-  return getFrame(frameId).power + equippedPowerGen(equipped);
+// bonus-slot-aware layout — a bay/Lone-flagship/Warlord bonus slot grants no
+// power of its own (see that function's own comment) — EXCEPT a mark
+// (67.1): a mark is the one granted-slot source that DOES carry power
+// (`markPowerBonus` above), which is why `mark` is threaded here too, as a
+// trailing optional param (same positional-compatibility precedent
+// `effectiveSlotLayout` set in 59.3 — every existing call site keeps
+// compiling unchanged).
+export function powerBudget(frameId: FrameId, equipped: PartId[], mark?: 2 | 3): number {
+  return getFrame(frameId).power + markPowerBonus(frameId, mark) + equippedPowerGen(equipped);
 }
 
 interface LayoutFeasibility {
@@ -492,12 +532,14 @@ function layoutFeasibility(
     // 57.2/58.3: the power budget is the frame's own innate `power` field
     // PLUS whatever's equipped in `equipped` generates (powerBudget) —
     // deliberately NOT effectiveSlotLayout's bonus-slot-inflated layout.
-    // Bonus slots (bay upgrades, Lone flagship, Warlord, and — 59.3 — a
-    // hull mark) grant room but not generation capacity of their own; see
-    // effectiveSlotLayout's own comment for the matching asymmetry on the
-    // slot side. Someone will eventually read "a bay upgrade doesn't add
-    // power" as a bug — it isn't; a marked-up ship wants a reactor.
-    powerOk: equippedPower(equipped) <= powerBudget(frameId, equipped),
+    // Bonus slots from bay upgrades, Lone flagship, and Warlord still grant
+    // room but not generation capacity of their own; see effectiveSlotLayout's
+    // own comment for the matching asymmetry on the slot side. Someone will
+    // eventually read "a bay upgrade doesn't add power" as a bug — it isn't;
+    // a marked-up ship wants a reactor. A hull MARK is the one exception
+    // (67.1, D1): it carries a little power alongside its slot —
+    // powerBudget's own `mark` param picks that up here.
+    powerOk: equippedPower(equipped) <= powerBudget(frameId, equipped, mark),
   };
 }
 
@@ -591,16 +633,22 @@ export function equipBlockReason(
 // to check power, and — since the frame's own innate power never changes —
 // this only ever refuses when `partId` is itself a reactor whose gen the
 // rest of the loadout was actually relying on.
-export function canUnequip(frameId: FrameId, equipped: PartId[], partId: PartId): boolean {
+// Iteration 67.1: gains a trailing optional `mark` — a marked ship's power
+// budget now includes its mark's grant (markPowerBonus), so a reactor sitting
+// on a marked-up ship must be checked against THAT budget, not the unmarked
+// one. Without this, unequipping a reactor from a marked ship would be
+// refused against a budget the ship no longer has — a dead click of exactly
+// the kind this guard exists to prevent.
+export function canUnequip(frameId: FrameId, equipped: PartId[], partId: PartId, mark?: 2 | 3): boolean {
   const remaining = removeOnce(equipped, partId);
-  return equippedPower(remaining) <= powerBudget(frameId, remaining);
+  return equippedPower(remaining) <= powerBudget(frameId, remaining, mark);
 }
 
 // Same no-dead-click discipline as equipBlockReason — the reducer's UNEQUIP
 // refuses silently (a no-op dispatch), so the UI needs its own stated
 // reason to avoid a dead click on the unequip control.
-export function unequipBlockReason(frameId: FrameId, equipped: PartId[], partId: PartId): string | null {
-  if (canUnequip(frameId, equipped, partId)) return null;
+export function unequipBlockReason(frameId: FrameId, equipped: PartId[], partId: PartId, mark?: 2 | 3): string | null {
+  if (canUnequip(frameId, equipped, partId, mark)) return null;
   return 'Shut down equipment first — removing this reactor would leave the ship over budget.';
 }
 
@@ -675,11 +723,19 @@ export function flagshipMissingRequiredParts(fleet: PlayerShipState[]): 'compute
   return hasComputer ? 'hull' : 'computer';
 }
 
+// Iteration 65: presence of `mercenaryFightsLeft` (any value) IS "this ship
+// is a mercenary" — the one predicate every read site goes through instead
+// of testing the field directly, so a future shape change (there's already
+// been one — the old plain boolean) only ever touches this function.
+export function isMercenary(ship: PlayerShipState): boolean {
+  return ship.mercenaryFightsLeft !== undefined;
+}
+
 // 2026-08-08: mercenary escorts are hired outside the fleet cap (see
 // BUY_MERCENARY) and shouldn't count against it once aboard either — a
 // mercenary is a temporary hire, not a commissioned hull. Shared by
 // reducer/shop.ts's BUY_SHIP gate and ShopScreen's "fleet full" display so
 // the two can't drift out of sync on what counts.
 export function commissionedFleetSize(fleet: PlayerShipState[]): number {
-  return fleet.filter((s) => !s.mercenary).length;
+  return fleet.filter((s) => !isMercenary(s)).length;
 }

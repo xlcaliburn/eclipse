@@ -249,7 +249,8 @@ export interface CombatState {
   // At most one per round (canIssueOrder refuses a second); cleared by
   // advanceRound alongside the round-modifier reset.
   orderThisRound: FleetOrderId | null;
-  // 51.1 (Spymaster "Forewarned"): set once at initCombat from
+  // 51.1 (the Corsair's "Forewarned" — transferred from the Spymaster in
+  // iteration 65): set once at initCombat from
   // CombatOrderOptions.openingComputerBonus, never changes mid-fight — see
   // that field's own comment. Read with `?? 0` at its one consuming site
   // (advanceRound) rather than bumping SAVE_VERSION: old mid-fight saves
@@ -971,14 +972,15 @@ export interface CombatProtocolFlags {
 // not a drafted-protocol one. Defaults (2 CP, no Exploit) apply whenever a
 // call site doesn't care — every existing initCombat call in the test
 // suite, scripts/sim, and EnemyPanel's preview keeps compiling unchanged.
-// 51.1 (Spymaster "Forewarned"): +1 player-side computer during the opening
-// exchange (missile phase + cannon round 1) only — folded into
-// `advanceRound`'s per-round derivation of `roundModifiers.computerBonus`
-// the same way Alpha doctrine's `playerBaseShieldZeroed` is derived from
-// `alphaDoctrineActive` (NOT part of the armed-actives reset bag), so it
-// composes additively with uplink2/orders rather than overwriting them.
-// Defaults to 0 for every non-Spymaster ENGAGE and for every existing
-// initCombat call site (tests, scripts/sim, EnemyPanel's preview).
+// 51.1 (the Corsair's "Forewarned" — transferred from the Spymaster in
+// iteration 65): +1 player-side computer during the opening exchange
+// (missile phase + cannon round 1) only — folded into `advanceRound`'s
+// per-round derivation of `roundModifiers.computerBonus` the same way Alpha
+// doctrine's `playerBaseShieldZeroed` is derived from `alphaDoctrineActive`
+// (NOT part of the armed-actives reset bag), so it composes additively with
+// uplink2/orders rather than overwriting them. Defaults to 0 for every
+// non-Corsair ENGAGE and for every existing initCombat call site (tests,
+// scripts/sim, EnemyPanel's preview).
 export interface CombatOrderOptions {
   commandPoints?: number;
   exploitEnabled?: boolean;
@@ -1104,10 +1106,11 @@ export function advanceRound(state: CombatState): CombatState {
   // fight-long `alphaDoctrineActive` flag, not part of the "armed actives"
   // bag freshRoundModifiers() resets — true for the opening exchange only
   // (the missile phase and the first cannon round).
-  // 51.1 (Spymaster "Forewarned"): same per-round-derived shape — +1 player
-  // computer folded additively onto whatever uplink2/orders already armed
-  // this round (`state.roundModifiers.computerBonus`), for the opening
-  // exchange only. `?? 0` covers a pre-51.1 mid-fight save (see
+  // 51.1 (the Corsair's "Forewarned" — transferred from the Spymaster in
+  // iteration 65): same per-round-derived shape — +1 player computer folded
+  // additively onto whatever uplink2/orders already armed this round
+  // (`state.roundModifiers.computerBonus`), for the opening exchange only.
+  // `?? 0` covers a pre-51.1 mid-fight save (see
   // CombatState.openingComputerBonus's own comment).
   const roundModifiers: RoundModifiers = {
     ...state.roundModifiers,
@@ -1126,7 +1129,7 @@ export function advanceRound(state: CombatState): CombatState {
   if (roundNumber === CONVERGENCE_ONSET_ROUND) {
     log.push({
       kind: 'part-effect',
-      text: 'Fire-control convergence — accumulated targeting data grants +1 computer to all ships, growing each round.',
+      text: 'Fire-control convergence — accumulated targeting data grants +1 accuracy to all ships, growing each round.',
     });
   } else if (roundNumber > CONVERGENCE_ONSET_ROUND) {
     log.push({ kind: 'part-effect', text: `Convergence +${convergenceBonus(roundNumber)}.` });
@@ -1561,7 +1564,7 @@ export function issueOrder(state: CombatState, order: FleetOrderId, targetIndex?
         ...state,
         commandPoints,
         orderThisRound,
-        log: logged('Order: Attack run — the fleet commits to the attack (+1 computer, −1 piloting this round).'),
+        log: logged('Order: Attack run — the fleet commits to the attack (+1 accuracy, −1 piloting this round).'),
         roundModifiers: {
           ...state.roundModifiers,
           computerBonus: state.roundModifiers.computerBonus + 1,
@@ -1573,7 +1576,7 @@ export function issueOrder(state: CombatState, order: FleetOrderId, targetIndex?
         ...state,
         commandPoints,
         orderThisRound,
-        log: logged('Order: Evasive pattern — the fleet flies defensively (+1 piloting, −1 computer this round).'),
+        log: logged('Order: Evasive pattern — the fleet flies defensively (+1 piloting, −1 accuracy this round).'),
         roundModifiers: {
           ...state.roundModifiers,
           computerBonus: state.roundModifiers.computerBonus - 1,
@@ -1607,7 +1610,7 @@ export function issueOrder(state: CombatState, order: FleetOrderId, targetIndex?
         ...state,
         commandPoints,
         orderThisRound,
-        log: logged(`Order: Exploit weakness — intel marks ${label} (+2 computer against it this round).`),
+        log: logged(`Order: Exploit weakness — intel marks ${label} (+2 accuracy against it this round).`),
         roundModifiers: {
           ...state.roundModifiers,
           markedEnemyIndex: targetIndex!,
@@ -1641,7 +1644,7 @@ export function issueOrder(state: CombatState, order: FleetOrderId, targetIndex?
         orderThisRound,
         flakRemaining: { ...state.flakRemaining, player: state.flakRemaining.player + 1 },
         log: logged(
-          'Order: Countermeasures — sensors devoted to intercept (+1 flak against this fight’s remaining missiles, −1 computer this round).',
+          'Order: Countermeasures — sensors devoted to intercept (+1 flak against this fight’s remaining missiles, −1 accuracy this round).',
         ),
         roundModifiers: { ...state.roundModifiers, computerBonus: state.roundModifiers.computerBonus - 1 },
       };
@@ -1650,7 +1653,7 @@ export function issueOrder(state: CombatState, order: FleetOrderId, targetIndex?
         ...state,
         commandPoints,
         orderThisRound,
-        log: logged('Order: Attack run II — the fleet commits hard (+2 computer, −1 piloting this round).'),
+        log: logged('Order: Attack run II — the fleet commits hard (+2 accuracy, −1 piloting this round).'),
         roundModifiers: {
           ...state.roundModifiers,
           computerBonus: state.roundModifiers.computerBonus + 2,
@@ -1662,7 +1665,7 @@ export function issueOrder(state: CombatState, order: FleetOrderId, targetIndex?
         ...state,
         commandPoints,
         orderThisRound,
-        log: logged('Order: Evasive pattern II — the fleet flies defensively, hard (+2 piloting, −1 computer this round).'),
+        log: logged('Order: Evasive pattern II — the fleet flies defensively, hard (+2 piloting, −1 accuracy this round).'),
         roundModifiers: {
           ...state.roundModifiers,
           computerBonus: state.roundModifiers.computerBonus - 2,
@@ -1677,7 +1680,7 @@ export function issueOrder(state: CombatState, order: FleetOrderId, targetIndex?
         commandPoints,
         orderThisRound,
         log: logged(
-          `Order: Focus fire — the fleet tunnels in on ${label} (+1 computer against it, −1 against every other enemy this round).`,
+          `Order: Focus fire — the fleet tunnels in on ${label} (+1 accuracy against it, −1 against every other enemy this round).`,
         ),
         roundModifiers: {
           ...state.roundModifiers,
@@ -1692,7 +1695,7 @@ export function issueOrder(state: CombatState, order: FleetOrderId, targetIndex?
         ...state,
         commandPoints,
         orderThisRound,
-        log: logged('Order: Jamming sweep — wide-band jamming (enemy fleet −1 computer, your fleet −1 initiative this round).'),
+        log: logged('Order: Jamming sweep — wide-band jamming (enemy fleet −1 accuracy, your fleet −1 initiative this round).'),
         roundModifiers: {
           ...state.roundModifiers,
           enemyComputerPenalty: state.roundModifiers.enemyComputerPenalty + 1,
@@ -1989,7 +1992,7 @@ export function useActive(state: CombatState, shipIndex: number, abilityIndex: n
       return {
         ...state,
         usedActives,
-        log: armed('Targeting uplink armed — +2 computer for your fleet this round.'),
+        log: armed('Targeting uplink armed — +2 accuracy for your fleet this round.'),
         roundModifiers: { ...state.roundModifiers, computerBonus: state.roundModifiers.computerBonus + 2 },
       };
     case 'modulator':
@@ -2052,7 +2055,7 @@ export function useActive(state: CombatState, shipIndex: number, abilityIndex: n
       return {
         ...state,
         usedActives,
-        log: armed('Tactical relay armed — +1 computer and +1 initiative for your fleet this round.'),
+        log: armed('Tactical relay armed — +1 accuracy and +1 initiative for your fleet this round.'),
         roundModifiers: {
           ...state.roundModifiers,
           computerBonus: state.roundModifiers.computerBonus + 1,
@@ -2080,7 +2083,7 @@ export function useActive(state: CombatState, shipIndex: number, abilityIndex: n
       return {
         ...state,
         usedActives,
-        log: armed("ECM pod armed — the enemy fleet's computer is reduced by 2 this round."),
+        log: armed("ECM pod armed — the enemy fleet's accuracy is reduced by 2 this round."),
         roundModifiers: {
           ...state.roundModifiers,
           enemyComputerPenalty: state.roundModifiers.enemyComputerPenalty + 2,

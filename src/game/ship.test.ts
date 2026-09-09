@@ -17,6 +17,8 @@ import {
   equippedPower,
   equippedPowerGen,
   flagshipMissingRequiredParts,
+  MARK_POWER,
+  markPowerBonus,
   powerBudget,
   unequipBlockReason,
   upgradeRedundantOn,
@@ -69,6 +71,71 @@ describe('ace pilots (the Admiral)', () => {
     expect(aced.initiative).toBe(4);
     expect(qualifiesForOutspeed(nearMiss.initiative, enemyFastest)).toBe(false);
     expect(qualifiesForOutspeed(aced.initiative, enemyFastest)).toBe(true);
+  });
+});
+
+// Iteration 65.4 (the Corsair, tempo): +1 initiative, every ship, flat —
+// folded into the same shared deriveFleetStats path as the Admiral's ace
+// bonus above, so it's automatically correct everywhere derived stats flow.
+describe('the Corsair — fleet-wide +1 initiative', () => {
+  it('adds +1 initiative to every ship, on top of anything else', () => {
+    const base = deriveFleetStats([ship()], undefined)[0].initiative;
+    const corsair = deriveFleetStats([ship()], 'corsair')[0].initiative;
+    expect(corsair).toBe(base + 1);
+  });
+
+  it('only applies for the Corsair — every other commander is unaffected', () => {
+    const base = deriveFleetStats([ship()], undefined)[0].initiative;
+    for (const commanderId of ['merchant', 'engineer', 'warlord', 'spymaster', 'admiral', 'breaker'] as const) {
+      expect(deriveFleetStats([ship()], commanderId)[0].initiative).toBe(base);
+    }
+  });
+
+  it('reaches combat input too, via deriveFleetForCombat — not just display stats', () => {
+    const { stats } = deriveFleetForCombat([ship()], 'corsair')[0];
+    const plain = deriveFleetForCombat([ship()], undefined)[0].stats;
+    expect(stats.initiative).toBe(plain.initiative + 1);
+  });
+
+  it('can be the deciding point for Outspeed qualification (same pattern as 63.6\'s Vector sync pin)', () => {
+    const enemyFastest = 0;
+    // OUTSPEED_GAP is 4. 3x init1 (+1 each) on a base-0 Flagship reaches
+    // exactly gap-1 (3) — one point short; the Corsair's own +1 should tip
+    // it over.
+    const withoutCorsair = deriveFleetStats([ship({ equipped: ['init1', 'init1', 'init1'] })], undefined)[0];
+    const withCorsair = deriveFleetStats([ship({ equipped: ['init1', 'init1', 'init1'] })], 'corsair')[0];
+    expect(withoutCorsair.initiative).toBe(3);
+    expect(withCorsair.initiative).toBe(4);
+    expect(qualifiesForOutspeed(withoutCorsair.initiative, enemyFastest)).toBe(false);
+    expect(qualifiesForOutspeed(withCorsair.initiative, enemyFastest)).toBe(true);
+  });
+});
+
+// Iteration 65.5 (the Breaker, pierce): enemy piloting counts as 1 lower —
+// implemented as +1 ship.stats.shieldPierce, the same stat fireShip already
+// subtracts from a defender's shield (combatEngine.ts) — zero engine change.
+describe('the Breaker — fleet-wide +1 shieldPierce', () => {
+  it('adds +1 shieldPierce to every ship, on top of any part-level pierce', () => {
+    const base = deriveFleetStats([ship()], undefined)[0].shieldPierce ?? 0;
+    const breaker = deriveFleetStats([ship()], 'breaker')[0].shieldPierce ?? 0;
+    expect(breaker).toBe(base + 1);
+
+    const withPart = deriveFleetStats([ship({ equipped: ['lance'] })], undefined)[0].shieldPierce ?? 0;
+    const withPartAndBreaker = deriveFleetStats([ship({ equipped: ['lance'] })], 'breaker')[0].shieldPierce ?? 0;
+    expect(withPartAndBreaker).toBe(withPart + 1); // stacks, doesn't overwrite
+  });
+
+  it('only applies for the Breaker — every other commander is unaffected', () => {
+    const base = deriveFleetStats([ship()], undefined)[0].shieldPierce ?? 0;
+    for (const commanderId of ['merchant', 'engineer', 'warlord', 'spymaster', 'admiral', 'corsair'] as const) {
+      expect(deriveFleetStats([ship()], commanderId)[0].shieldPierce ?? 0).toBe(base);
+    }
+  });
+
+  it('reaches combat input too, via deriveFleetForCombat — not just display stats', () => {
+    const { stats } = deriveFleetForCombat([ship()], 'breaker')[0];
+    const plain = deriveFleetForCombat([ship()], undefined)[0].stats;
+    expect(stats.shieldPierce ?? 0).toBe((plain.shieldPierce ?? 0) + 1);
   });
 });
 
@@ -584,6 +651,18 @@ describe('iteration 58.3 — the UNEQUIP guard (canUnequip / unequipBlockReason)
     const equipped: PartId[] = ['reactor2', 'antimatter', 'antimatter'];
     expect(canUnequip('light-cruiser', equipped, 'antimatter')).toBe(true);
   });
+
+  // 67.1: canUnequip/unequipBlockReason gain a trailing `mark` param — a
+  // marked ship's power budget includes its mark's grant, so the SAME
+  // reactor-removal case above can flip from refused to allowed once the
+  // ship's mark is honored. Light-cruiser is epic (rare+): mark III grants
+  // +3 power.
+  it('honors a marked ship\'s power grant: the same reactor removal refused unmarked becomes legal once mark is passed', () => {
+    const equipped: PartId[] = ['reactor2', 'antimatter', 'antimatter']; // draw 8, light-cruiser innate 6
+    expect(canUnequip('light-cruiser', equipped, 'reactor2')).toBe(false); // unmarked — same as the test above
+    expect(canUnequip('light-cruiser', equipped, 'reactor2', 3)).toBe(true); // mark III: budget 6+3=9 >= 8
+    expect(unequipBlockReason('light-cruiser', equipped, 'reactor2', 3)).toBeNull();
+  });
 });
 
 // --- Iteration 59.3 (hull marks, replacing 52.5's refit) ------------------
@@ -611,18 +690,58 @@ describe('iteration 59.3 — hull marks: +1 universal slot per mark, stacking, n
     expect(marked).toBe(base + 1);
   });
 
-  it('a mark slot carries no power (58\'s granted-slot rule): the block reason shifts from "no slots" to "no power" once marked, never to a legal equip', () => {
-    // Interceptor (power budget 3): ion + comp1 + shield1 fills all 3 base
-    // slots AND the power budget at once.
+  // 67.1 (D1 CONFIRMED, literal): a mark now carries power alongside its
+  // slot, keyed off the FRAME's rarity — rare+ (and the Flagship, D2) II is
+  // +1 total / III is +3 total; common II is +0 (still a slot-only
+  // purchase, the D1-A case explicitly preserved) / III is +1.
+  it('markPowerBonus matches the grant table (MARK_POWER) for every real frame, rare+ vs common, with the Flagship classified rare+ (D2)', () => {
+    for (const frameId of Object.keys(FRAMES) as FrameId[]) {
+      const tier = frameId === 'cruiser' || getFrame(frameId).rarity !== 'common' ? 'rarePlus' : 'common';
+      expect(markPowerBonus(frameId, 2)).toBe(MARK_POWER[tier][2]);
+      expect(markPowerBonus(frameId, 3)).toBe(MARK_POWER[tier][3]);
+      expect(markPowerBonus(frameId)).toBe(0); // mark I (absent) grants nothing, any frame
+    }
+    // The literal grant table itself, pinned directly (D1):
+    expect(MARK_POWER.rarePlus).toEqual({ 2: 1, 3: 3 });
+    expect(MARK_POWER.common).toEqual({ 2: 0, 3: 1 });
+    // D2: the Flagship reads as rare+ despite its placeholder `rarity: 'common'`.
+    expect(getFrame('cruiser').rarity).toBe('common'); // the placeholder field itself, unread for this purpose
+    expect(markPowerBonus('cruiser', 2)).toBe(1);
+    expect(markPowerBonus('cruiser', 3)).toBe(3);
+  });
+
+  it('a rare+ hull\'s mark II slot can now hold a common part unaided — powerBudget/equipBlockReason move together', () => {
+    // Bastion (rare, innate 5): W D D D, no systems/universal slot at
+    // mark I — a mark is the ONLY way it ever gets one (frames.ts's
+    // documented exception). Mark II budget = innate 5 + grant 1 = 6.
+    expect(powerBudget('bastion', [], 2)).toBe(getFrame('bastion').power + 1);
+    expect(powerBudget('bastion', [], 2)).toBe(6);
+  });
+
+  it('a common hull\'s mark II slot still carries no power (D1-A, deliberately preserved): "no slots" shifts to "no power", never to a legal equip', () => {
+    // Interceptor (common, power budget 3): ion + comp1 + shield1 fills all
+    // 3 base slots AND the power budget at once.
     const atBudget: PartId[] = ['ion', 'comp1', 'shield1'];
     expect(equipBlockReason('interceptor', atBudget, 'hull1', [])).toBe('Ship is full — no empty slots.');
     // Marked: the 4th (universal) slot is real — the reason shifts to power,
-    // proving the slot itself is usable — but the mark grants no power of
-    // its own, so a 4th part (even a cheap common) is still refused.
+    // proving the slot itself is usable — but a COMMON hull's mark II grants
+    // no power of its own (D1's literal split), so a 4th part (even a cheap
+    // common) is still refused.
     expect(equipBlockReason('interceptor', atBudget, 'hull1', [], undefined, undefined, 2)).toBe(
       'Not enough power for this part.',
     );
-    expect(powerBudget('interceptor', atBudget)).toBe(getFrame('interceptor').power); // unmoved by the mark
+    expect(powerBudget('interceptor', atBudget, 2)).toBe(getFrame('interceptor').power); // unmoved — common II is +0
+  });
+
+  it('equipBlockReason on a rare+ II slot with a common part now returns null (legal) — the mark grant covers it', () => {
+    // Bastion (W D D D — no systems/universal slot at mark I, frames.ts's
+    // documented exception) cannot host a computer part at all unmarked.
+    // Mark II adds one universal slot AND +1 power (rare+): a common
+    // computer part (draw 1, budget 6) now fits unaided — no reactor
+    // required.
+    expect(canEquip('bastion', [], 'comp1', [])).toBe(false); // unmarked: no systems/universal slot
+    expect(equipBlockReason('bastion', [], 'comp1', [], undefined, undefined, 2)).toBeNull();
+    expect(canEquip('bastion', [], 'comp1', [], undefined, undefined, 2)).toBe(true);
   });
 
   it('the Flagship can be marked — a mark never changes frameId, so none of the old refit\'s Flagship invariants apply', () => {
@@ -704,7 +823,7 @@ describe('flagshipMissingRequiredParts (mandatory Flagship computer + hull)', ()
 });
 
 // Iteration 63.2 ("computers are oddly valued" — Targeting uplink read as
-// strictly worse than Gluon computer): every EPIC active now carries +2 of
+// strictly worse than Gluon sight): every EPIC active now carries +2 of
 // its base stat, every RARE active +1 — table-driven over every part with
 // `active: true`, so a future active can't be added at the old, under-
 // valued +1 without this failing loudly.

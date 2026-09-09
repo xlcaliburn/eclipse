@@ -259,11 +259,20 @@ export interface PlayerShipState {
   name?: string; // seeded at commissioning ("ISV Resolute"); falls back to "Frame #N" in labels
   kills?: number; // enemy ships this hull has destroyed, across the whole run
   fightsSurvived?: number; // fights this hull came out of alive (wins)
-  // Iteration 20 (war assets): a hired escort, good for exactly one combat.
-  // Removed from the fleet the moment that combat resolves (win or loss —
-  // 51.3 removed the third option, withdrawal) — see reducer.ts's
-  // CONTINUE. No salvage, no kill credit, doesn't count toward shipsLost.
-  mercenary?: boolean;
+  // Iteration 20 (war assets): a hired escort, good for a limited number of
+  // fights — presence of this field (any value >= 1) IS "this ship is a
+  // mercenary"; see ship.ts's isMercenary, the one predicate every read
+  // site goes through rather than testing the field directly. Decremented
+  // by 1 on every combat resolution the ship survives (reducer.ts's
+  // settleFleetAfterFight); at 1, it leaves exactly as before — no salvage,
+  // no ships-lost entry. A destroyed mercenary is simply gone either way.
+  // Iteration 65: replaced the old plain `mercenary?: boolean` (always
+  // exactly 1 fight) — the Merchant's hires now last 3 (reducer/shop.ts's
+  // MERCHANT_MERC_FIGHTS), everyone else's still last 1
+  // (BASE_MERCENARY_FIGHTS), so a fixed count in the field itself, not a
+  // boolean plus an external "how many" lookup, is the only shape that
+  // survives a mid-contract save/reload correctly.
+  mercenaryFightsLeft?: number;
   // Iteration 20 (commodity runs), moved here in iteration 21: the GLOBAL
   // column (map.ts's globalColumn) where THIS ship's commodity lot was
   // bought, if it's carrying one. Originally lived as a single scalar on
@@ -431,7 +440,6 @@ export interface CurrentEventState {
 export interface RewardSummary {
   credits: number; // credits earned at this node
   creditsTotal: number; // running total after the award
-  intelText?: string; // the Spymaster's post-fight intelligence, if any was gained
   salvagedParts: PartId[]; // parts recovered from destroyed ships
   lostShips: string[]; // labels of ships destroyed this fight
   upgradeOptions?: UpgradeId[]; // elites only: 3 choices, unresolved until picked

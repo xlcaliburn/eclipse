@@ -163,9 +163,9 @@ const PLAYER_PICK_TITLE: Record<TargetedOrderId, string> = {
 };
 const ENEMY_PICK_TITLE: Record<TargetedOrderId, string> = {
   brace: '',
-  'exploit-weakness': 'Click to mark this ship — your fleet gains +2 computer against it this round',
+  'exploit-weakness': 'Click to mark this ship — your fleet gains +2 accuracy against it this round',
   'patch-crews': '',
-  'focus-fire': 'Click to mark this ship — your fleet gains +1 computer against it (−1 vs everything else) this round',
+  'focus-fire': 'Click to mark this ship — your fleet gains +1 accuracy against it (−1 vs everything else) this round',
   'focused-barrage': '',
   bulwark: '',
 };

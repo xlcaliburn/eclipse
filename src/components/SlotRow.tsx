@@ -14,7 +14,7 @@ const SLOT_KIND_LETTER: Record<SlotKind, string> = {
 const SLOT_KIND_LABEL: Record<SlotKind, string> = {
   weapon: 'weapon slot',
   defense: 'defense slot (piloting/hull)',
-  systems: 'systems slot (computer/drive)',
+  systems: 'systems slot (accuracy/drive)',
   universal: 'universal slot (anything)',
 };
 

@@ -19,7 +19,7 @@ export interface Upgrade {
 // project with no save-compatibility guarantee.
 export const UPGRADES: Upgrade[] = [
   { id: 'spine', name: 'Reinforced spine', description: '+2 max HP' },
-  { id: 'reactor', name: 'Auxiliary reactor', description: '+1 computer' },
+  { id: 'reactor', name: 'Auxiliary reactor', description: '+1 accuracy' },
   { id: 'lattice', name: 'Deflector lattice', description: '+1 piloting' },
   { id: 'drives', name: 'Overtuned drives', description: '+2 initiative' },
   { id: 'autoloader', name: 'Autoloader', description: '+1 cannon die (1 dmg)' },

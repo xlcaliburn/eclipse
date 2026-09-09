@@ -2,7 +2,7 @@
 // blocks and pool arithmetic, and every line in it is load-bearing. This is
 // the opposite — nothing here affects a single roll.
 //
-// EnemyDef.blurb is *tactical* ("Computers beat shields") and stays where it
+// EnemyDef.blurb is *tactical* ("Accuracy beats shields") and stays where it
 // is. These are the story lines: who this is and why they're in your way.
 // Keyed by enemy id.
 

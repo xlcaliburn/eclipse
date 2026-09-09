@@ -14,8 +14,8 @@ export function StatBar({ stats, damage = 0 }: { stats: ShipStats; damage?: numb
         <span className="stat-bar__stat" title="Initiative — fires earlier each round">
           <abbr>INIT</abbr> {stats.initiative}
         </span>
-        <span className="stat-bar__stat" title="Computer — added to every attack roll">
-          <abbr>COMP</abbr> {stats.computer}
+        <span className="stat-bar__stat" title="Accuracy — added to every attack roll">
+          <abbr>ACC</abbr> {stats.computer}
         </span>
         <span className="stat-bar__stat" title="Piloting — subtracted from every roll against this ship">
           <abbr>PLT</abbr> {stats.shield}

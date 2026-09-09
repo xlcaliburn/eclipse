@@ -38,6 +38,7 @@ import { heatTier, MAX_HEAT } from '../game/heat';
 import { PARTS } from '../game/parts';
 import { PROTOCOLS } from '../game/protocols';
 import type { ProtocolDef } from '../game/protocols';
+import { MARK_POWER } from '../game/ship';
 import { UPGRADES } from '../game/upgrades';
 import type { BuildTag, EnemyDef, Part, Rarity, WeaponStats } from '../game/types';
 // Reused straight from the game's own presentation layer — same code-
@@ -93,7 +94,7 @@ function EnemyCard({ enemy, tag }: { enemy: EnemyDef; tag?: string }) {
             <strong>
               {g.count} × {g.label}
             </strong>{' '}
-            — HP {g.stats.hp} · INIT {g.stats.initiative} · COMP {g.stats.computer} · PLT {g.stats.shield}
+            — HP {g.stats.hp} · INIT {g.stats.initiative} · ACC {g.stats.computer} · PLT {g.stats.shield}
             {g.stats.flak ? ` · FLAK ${g.stats.flak}` : ''}
             <ul>
               {g.stats.missiles.map((w, i) => (
@@ -284,12 +285,14 @@ const NAV = [
 
 const PART_TYPE_SECTIONS: { title: string; types: Part['type'][] }[] = [
   { title: 'Weapons', types: ['weapon'] },
-  { title: 'Computers', types: ['computer'] },
+  { title: 'Accuracy', types: ['computer'] },
   { title: 'Piloting & defenses', types: ['shield'] },
   { title: 'Hull', types: ['hull'] },
   { title: 'Drives', types: ['drive'] },
-  // Iteration 58.2: reactors — the shop's systems stratum, generation not
-  // draw (see PartsTable's own comment on the Power column above).
+  // Iteration 58.2: reactors — generation not draw (see PartsTable's own
+  // comment on the Power column above). Iteration 67.2: reactors moved out
+  // of the shared systems stratum into their own guaranteed shop slot, one
+  // every visit.
   { title: 'Reactors', types: ['reactor'] },
 ];
 
@@ -302,12 +305,12 @@ const BUILD_INFO: Record<BuildTag, { name: string; plan: string; pairing: string
   alpha: {
     name: 'Missile alpha strike',
     plan: 'Win the opening volley before the enemy can shoot back — missiles fire once, before any cannon round.',
-    pairing: "Gunboat/Frigate's weapon-heavy layouts; the Spymaster's Forewarned (+1 fleet computer during the opening exchange).",
+    pairing: "Gunboat/Frigate's weapon-heavy layouts; the Corsair's Forewarned (+1 fleet accuracy during the opening exchange).",
   },
   speed: {
     name: 'Outspeed',
     plan: `A ${OUTSPEED_GAP}+ initiative gap over the enemy's fastest survivor earns a bonus cannon activation every round — denying return fire outright.`,
-    pairing: "Interceptor (2)/Destroyer (3)/Valkyrie (4)'s base initiative; the Ace pipeline protocol.",
+    pairing: "Interceptor (2)/Destroyer (3)/Valkyrie (4)'s base initiative; the Ace pipeline protocol; the Corsair's fleet-wide +1 initiative.",
   },
   tank: {
     name: 'Single tank',
@@ -322,7 +325,7 @@ const BUILD_INFO: Record<BuildTag, { name: string; plan: string; pairing: string
   pierce: {
     name: 'Pierce',
     plan: "Ignore enemy piloting outright instead of out-rolling it — beats a stacked-piloting build head-on.",
-    pairing: 'Any weapon-heavy hull.',
+    pairing: "The Breaker's −1 enemy piloting; any weapon-heavy hull.",
   },
   attrition: {
     name: 'Attrition',
@@ -370,8 +373,8 @@ export function Wiki() {
           </p>
           <ul className="wiki-rules">
             <li>
-              <strong>Hit rule:</strong> a die hits when <code>roll + computer − target's piloting ≥ 6</code>. A
-              natural 6 always hits; a natural 1 always misses. Each point of computer or piloting is worth exactly
+              <strong>Hit rule:</strong> a die hits when <code>roll + accuracy − target's piloting ≥ 6</code>. A
+              natural 6 always hits; a natural 1 always misses. Each point of accuracy or piloting is worth exactly
               one die face.
             </li>
             <li>
@@ -394,7 +397,7 @@ export function Wiki() {
           <ul className="wiki-rules">
             <li>
               <strong>Fire-control convergence:</strong> from round {CONVERGENCE_ONSET_ROUND} on, every ship on both
-              sides gains a cumulative +1 computer each round (round {CONVERGENCE_ONSET_ROUND} is +{convergenceBonus(CONVERGENCE_ONSET_ROUND)},
+              sides gains a cumulative +1 accuracy each round (round {CONVERGENCE_ONSET_ROUND} is +{convergenceBonus(CONVERGENCE_ONSET_ROUND)},
               round {CONVERGENCE_ONSET_ROUND + 1} is +{convergenceBonus(CONVERGENCE_ONSET_ROUND + 1)}, and so on,
               uncapped) — a fight that would otherwise stall on bare natural-6 hits converges on a result instead of
               running forever. Only matters once a fight actually runs that long.
@@ -418,9 +421,14 @@ export function Wiki() {
             </li>
             <li>
               <strong>Hull marks:</strong> at a shipyard, a ship (any hull, including the Flagship — mercenaries
-              excluded) can be permanently upgraded a mark, I to II to III, each step granting +1 universal slot (no
-              extra power — bring a reactor to actually fill it). Priced off the hull's own cost, escalating: mark
-              II costs half, mark III three-quarters.
+              excluded) can be permanently upgraded a mark, I to II to III, each step granting +1 universal slot —
+              and, since iteration 67, power alongside it: a rare-or-better hull (the Flagship included) gains{' '}
+              <strong>+{MARK_POWER.rarePlus[2]}</strong> power total at mark II and{' '}
+              <strong>+{MARK_POWER.rarePlus[3]}</strong> at mark III; a common hull gains{' '}
+              <strong>+{MARK_POWER.common[2]}</strong> at mark II (still a slot-only step) and{' '}
+              <strong>+{MARK_POWER.common[3]}</strong> at mark III. Every number stays under the smallest reactor —
+              a mark buys room with a little power attached, never a substitute for actually fitting one. Priced off
+              the hull's own cost, escalating: mark II costs half, mark III three-quarters.
             </li>
             <li>
               <strong>Fleet cap:</strong> {MAX_FLEET_SIZE} ships. Your starting Flagship is the only hull that can
@@ -647,7 +655,7 @@ export function Wiki() {
           <ul className="wiki-rules">
             <li>
               <strong>Veterancy</strong> — a bonus on every enemy ship that grows by column within each act (HP
-              throughout; computer only at each act's very last lane column, before the boss):
+              throughout; accuracy only at each act's very last lane column, before the boss):
               {([1, 2] as const).map((act) => (
                 <TableWrap key={act}>
                   <table className="wiki-table wiki-table--inline">
@@ -670,7 +678,7 @@ export function Wiki() {
                         ))}
                       </tr>
                       <tr>
-                        <th>+Computer</th>
+                        <th>+Accuracy</th>
                         {COLUMN_SCALING[act].map((s, c) => (
                           <td key={c} className="wiki-num">
                             {s.computer}

@@ -117,6 +117,11 @@ below is for deepening a ship you're keeping.
 - **Mark slots carry no power** (iteration 58's granted-slot rule) — a
   marked-up ship with a full loadout will want a reactor. Deliberate
   interplay; comment it where the bonus is granted.
+  **SUPERSEDED by [67](plans/iteration-67.md)'s 67.1 (2026-09-08): a mark
+  now grants power alongside its slot** (rare+ II +1 / III +3, common II
+  +0 / III +1) — the "no power" rule above survives only for bay/Lone-
+  flagship/Warlord bonus slots, not marks. See that file for the full
+  grant table and reasoning.
 - Weapon ceiling: `count('weapon') + count('universal')` — a mark
   therefore also raises the weapon ceiling by 1, same as a bay does
   today. Consistent; no special-casing.

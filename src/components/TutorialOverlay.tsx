@@ -15,7 +15,7 @@ function TutorialBody() {
     <div className="tutorial-body">
       <section className="tutorial-row">
         <h3 className="tutorial-row__label">The dice roll</h3>
-        <p className="tutorial-row__formula">roll + Computer − Piloting ≥ 6</p>
+        <p className="tutorial-row__formula">roll + Accuracy − Piloting ≥ 6</p>
         <p className="tutorial-row__hint">Natural 6 always hits. Natural 1 always misses.</p>
         <div className="tutorial-dice-example">
           <WeaponDie damage={2} kind="cannon" size={26} />

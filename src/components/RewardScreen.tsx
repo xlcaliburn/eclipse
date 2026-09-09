@@ -26,8 +26,6 @@ export function RewardScreen({ reward, fleet, commanderId, onPickUpgrade, onLeav
       <p className="reward-screen__credits">
         +{reward.credits} credits <span className="hint">(total {reward.creditsTotal})</span>
       </p>
-      {reward.intelText && <p className="hint reward-screen__intel">Intelligence: {reward.intelText}</p>}
-
       {reward.lostShips.length > 0 && (
         <div className="reward-screen__losses">
           <p className="warning">Lost: {reward.lostShips.join(', ')}</p>

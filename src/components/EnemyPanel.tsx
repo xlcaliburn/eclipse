@@ -194,9 +194,9 @@ export function EnemyPanel({ enemy, fleetStats, fleet, commanderId, protocols }:
 
       {enemyShield > 0 && (
         <p className={short ? 'warning' : 'hint'}>
-          Piloting {enemyShield} — needs computer <strong>{requiredComputer}+</strong> to hit on anything but a
+          Piloting {enemyShield} — needs accuracy <strong>{requiredComputer}+</strong> to hit on anything but a
           natural 6.
-          {bestComputer !== undefined && ` Your best ship: computer ${bestComputer}.`}
+          {bestComputer !== undefined && ` Your best ship: accuracy ${bestComputer}.`}
         </p>
       )}
 

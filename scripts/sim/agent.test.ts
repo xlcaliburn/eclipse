@@ -27,7 +27,7 @@ describe('simulateRunWithAgent — liveness', () => {
   });
 
   it('every commander completes without a rejected dispatch, across a handful of seeds', () => {
-    const commanders = ['merchant', 'engineer', 'spymaster', 'admiral', 'warlord'] as const;
+    const commanders = ['merchant', 'engineer', 'spymaster', 'admiral', 'warlord', 'corsair', 'breaker'] as const;
     for (const commanderId of commanders) {
       for (let seed = 1; seed <= 8; seed++) {
         const outcome = simulateRunWithAgent(seed, seed + 2000, ARCHETYPES.balanced, commanderId);

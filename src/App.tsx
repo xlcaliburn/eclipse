@@ -462,6 +462,8 @@ function App() {
               credits={state.credits}
               visitedCount={state.visited.length}
               fleet={state.fleet}
+              commanderId={state.commanderId}
+              protocols={state.protocols}
               runStats={state.runStats}
               dailyShare={state.mode === 'daily' ? dailyShareText(state, state.phase) : undefined}
               seed={settingsSeed}

@@ -2,7 +2,7 @@ import type { CommanderId } from '../game/commanders';
 import { frameDisplayName } from '../game/frames';
 import type { ProtocolId } from '../game/protocols';
 import { canUpgradeMark, markUpgradeCost } from '../game/reducer';
-import { playerShipLabel } from '../game/ship';
+import { markPowerBonus, playerShipLabel } from '../game/ship';
 import type { PlayerShipState } from '../game/types';
 
 interface ShipyardMarkSectionProps {
@@ -38,8 +38,11 @@ export function ShipyardMarkSection({
   // 2026-08-12: title/info-dot, not a standing paragraph — same onboarding-
   // vs-clutter rule the old refit section (and 60's declutter pass) apply
   // everywhere else on this screen.
-  const explainer =
-    'Permanently upgrade a ship\'s hull mark — I to II to III. Each step grants +1 universal slot (no extra power — bring a reactor if you fill it).';
+  // 67.1: dropped "(no extra power — bring a reactor if you fill it)" — a
+  // mark now carries power alongside its slot (rare+ hulls, and the
+  // Flagship, most of all); each row's own button detail states the exact
+  // grant below, computed from MARK_POWER rather than restated in prose here.
+  const explainer = 'Permanently upgrade a ship\'s hull mark — I to II to III. Each step grants +1 universal slot.';
 
   return (
     <>
@@ -55,6 +58,14 @@ export function ShipyardMarkSection({
           const targetMark = (currentMark + 1) as 2 | 3;
           const cost = markUpgradeCost(ship.frameId, targetMark, commanderId, protocols);
           const disabled = credits < cost;
+          // 67.1: the power grant this specific step adds, computed from the
+          // same MARK_POWER table the reducer enforces (markPowerBonus) —
+          // never hand-typed, so the Flagship/rare+/common split can never
+          // drift from what actually gets applied. Current mark I has no
+          // bonus of its own (markPowerBonus(frameId) === 0), so this is
+          // simply the target's total grant on a fresh mark II purchase.
+          const powerGain = markPowerBonus(ship.frameId, targetMark) - markPowerBonus(ship.frameId, ship.mark);
+          const detail = powerGain > 0 ? `+1 universal slot, +${powerGain} power` : '+1 universal slot';
           return (
             <div key={shipIndex} className="mark-row">
               <span className="mark-row__ship">{playerShipLabel(fleet, shipIndex)}</span>
@@ -63,12 +74,12 @@ export function ShipyardMarkSection({
                 className="mark-row__button"
                 onClick={() => onUpgradeMark(shipIndex)}
                 disabled={disabled}
-                title={disabled ? `Not enough credits (${cost} cr needed).` : '+1 universal slot'}
+                title={disabled ? `Not enough credits (${cost} cr needed).` : detail}
               >
                 <span className="mark-row__button-name">
                   {frameDisplayName(ship.frameId, ship.mark)} → {frameDisplayName(ship.frameId, targetMark)}
                 </span>
-                <span className="mark-row__button-detail">+1 universal slot</span>
+                <span className="mark-row__button-detail">{detail}</span>
                 <span className="mark-row__button-cost">{cost} cr</span>
               </button>
             </div>

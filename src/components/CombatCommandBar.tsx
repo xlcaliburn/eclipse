@@ -24,11 +24,11 @@ interface ActiveAbility {
 export const ORDER_INFO: Record<FleetOrderId, { name: string; description: string }> = {
   'attack-run': {
     name: 'Attack run',
-    description: 'The fleet commits to the attack: +1 computer, −1 piloting this round.',
+    description: 'The fleet commits to the attack: +1 accuracy, −1 piloting this round.',
   },
   'evasive-pattern': {
     name: 'Evasive pattern',
-    description: 'The fleet flies defensively: +1 piloting, −1 computer this round.',
+    description: 'The fleet flies defensively: +1 piloting, −1 accuracy this round.',
   },
   brace: {
     name: 'Brace',
@@ -37,7 +37,7 @@ export const ORDER_INFO: Record<FleetOrderId, { name: string; description: strin
   },
   'exploit-weakness': {
     name: 'Exploit weakness',
-    description: "Pick an enemy ship: your fleet's dice gain +2 computer against it this round.",
+    description: "Pick an enemy ship: your fleet's dice gain +2 accuracy against it this round.",
   },
   'patch-crews': {
     name: 'Patch crews',
@@ -46,23 +46,23 @@ export const ORDER_INFO: Record<FleetOrderId, { name: string; description: strin
   countermeasures: {
     name: 'Countermeasures',
     description:
-      "The fleet burns a round of sensor time on intercept: +1 flak against this fight's remaining missiles, −1 computer this round.",
+      "The fleet burns a round of sensor time on intercept: +1 flak against this fight's remaining missiles, −1 accuracy this round.",
   },
   'attack-run-2': {
     name: 'Attack run II',
-    description: 'The fleet commits hard: +2 computer, −1 piloting this round.',
+    description: 'The fleet commits hard: +2 accuracy, −1 piloting this round.',
   },
   'evasive-pattern-2': {
     name: 'Evasive pattern II',
-    description: 'The fleet flies defensively, hard: +2 piloting, −1 computer this round.',
+    description: 'The fleet flies defensively, hard: +2 piloting, −1 accuracy this round.',
   },
   'focus-fire': {
     name: 'Focus fire',
-    description: 'Pick an enemy ship: +1 computer against it this round, −1 against everything else.',
+    description: 'Pick an enemy ship: +1 accuracy against it this round, −1 against everything else.',
   },
   'jamming-sweep': {
     name: 'Jamming sweep',
-    description: 'Wide-band jamming: enemy fleet −1 computer this round, your fleet −1 initiative.',
+    description: 'Wide-band jamming: enemy fleet −1 accuracy this round, your fleet −1 initiative.',
   },
   'pd-screen': {
     name: 'Point-defense screen',

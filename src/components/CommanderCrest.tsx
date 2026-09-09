@@ -51,6 +51,25 @@ const CREST_SHAPES: Record<CommanderId, React.ReactNode> = {
       <polygon points="80,30 88,42 88,68 80,80 72,68 72,42" />
     </>
   ),
+  // Iteration 65: a swept-wing forward arrow — tempo, everything committed
+  // into the first exchange.
+  corsair: (
+    <>
+      <polygon points="50,12 78,58 58,50 58,88 42,88 42,50 22,58" />
+    </>
+  ),
+  // Iteration 65: a wedge splitting a cracked ring — armor that no longer
+  // holds.
+  breaker: (
+    <>
+      <path
+        d="M50 12 A38 38 0 1 1 49.9 12 Z M50 22 A28 28 0 1 0 50.1 22 Z"
+        fillRule="evenodd"
+      />
+      <polygon points="50,8 62,50 50,92 38,50" fill="var(--panel)" />
+      <polygon points="50,20 58,50 50,80 42,50" />
+    </>
+  ),
 };
 
 export function CommanderCrest({ commanderId, size = 64 }: { commanderId: CommanderId; size?: number }) {

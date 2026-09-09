@@ -132,7 +132,12 @@ export function PrepScreen({ state, dispatch, onViewFleet }: PrepScreenProps) {
              this is worth noticing even though it no longer stops you. */
           <p className="warning">
             The Flagship has no{' '}
-            {missingFlagshipParts === 'both' ? 'computer or hull part' : `${missingFlagshipParts} part`} equipped
+            {missingFlagshipParts === 'both'
+              ? 'accuracy or hull part'
+              : missingFlagshipParts === 'computer'
+                ? 'accuracy part'
+                : `${missingFlagshipParts} part`}{' '}
+            equipped
             {missingFlagshipParts === 'computer'
               ? " — it will miss often."
               : missingFlagshipParts === 'hull'

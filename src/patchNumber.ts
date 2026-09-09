@@ -1,8 +1,9 @@
 // 2026-08-13: the player-facing patch number shown in the corner
-// (BuildTag) — bumped by hand exactly once per patch-notes batch handed
-// to the user, never per-commit (dailies of small fixes between patch
-// notes don't get their own number; the commit hash in BuildTag's hover
-// tooltip covers "which exact build" if a patch number alone isn't
-// precise enough for a bug report). Keep this in sync with whatever
-// number heads the patch notes given in chat — they're the same count.
-export const PATCH_NUMBER = 1;
+// (BuildTag).
+// 2026-09-09 (user direction, superseding this file's original rule):
+// bumped by 1 on every push to prod, not once per patch-notes batch —
+// the number needs to move in lockstep with what's actually live so a
+// bug report can always be pinned to a build. The commit hash in
+// BuildTag's hover tooltip still covers "which exact build" at
+// sub-patch precision.
+export const PATCH_NUMBER = 2;

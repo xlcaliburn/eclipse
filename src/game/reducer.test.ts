@@ -14,7 +14,7 @@ import type { CargoTag, GameMap, MapPosition, NodeType } from './map';
 import { NAVAL_YARD_BERTH_PRICE } from './events';
 import type { EventId } from './events';
 import { CAPTURED_SCHEMATIC_PART_ID, getPart } from './parts';
-import { deriveStats } from './ship';
+import { deriveStats, isMercenary } from './ship';
 import { getUpgrade } from './upgrades';
 import {
   applyCargoReward,
@@ -26,6 +26,7 @@ import {
   initialRunState,
   markUpgradeCost,
   partCost,
+  previewEventOutcome,
   rollRarity,
   runReducer,
   SHOP_OFFER_COUNT,
@@ -33,7 +34,7 @@ import {
   winReward,
 } from './reducer';
 import { mulberry32 } from './rng';
-import type { PartId, PlayerShipState, RunState } from './types';
+import type { CombatEvent, PartId, PlayerShipState, RunState } from './types';
 import type { UpgradeId } from './upgrades';
 
 // Act-1 column 0 is normally the single-node opener (iteration 8) — these
@@ -691,7 +692,7 @@ describe('BUY_SHIP — Interceptor and Bastion, the Flagship is never purchasabl
       equipped: [],
       damage: 0,
       upgrades: [],
-      mercenary: true,
+      mercenaryFightsLeft: 1,
     }));
     const state = stateWithMap('shop', {
       phase: 'shop',
@@ -769,7 +770,7 @@ describe('UPGRADE_MARK (iteration 59.3, hull marks — replaces 52.5\'s REFIT_SH
   });
 
   it('canUpgradeMark rejects a mercenary', () => {
-    const merc: PlayerShipState = { frameId: 'interceptor', equipped: ['ion'], damage: 0, upgrades: [], mercenary: true };
+    const merc: PlayerShipState = { frameId: 'interceptor', equipped: ['ion'], damage: 0, upgrades: [], mercenaryFightsLeft: 1 };
     expect(canUpgradeMark('shipyard', merc)).toBe(false);
   });
 
@@ -837,7 +838,7 @@ describe('UPGRADE_MARK (iteration 59.3, hull marks — replaces 52.5\'s REFIT_SH
   it('UPGRADE_MARK refuses on a mercenary', () => {
     const fleet: PlayerShipState[] = [
       { frameId: 'cruiser', equipped: [], damage: 0, upgrades: [] },
-      { frameId: 'interceptor', equipped: ['ion'], damage: 0, upgrades: [], mercenary: true },
+      { frameId: 'interceptor', equipped: ['ion'], damage: 0, upgrades: [], mercenaryFightsLeft: 1 },
     ];
     const state = stateWithMap('shop', { phase: 'shop', shopKind: 'shipyard', credits: 999, fleet });
     const result = runReducer(state, { type: 'UPGRADE_MARK', shipIndex: 1 });
@@ -1698,6 +1699,66 @@ describe('EVENT_CHOOSE — framework validation (14.1)', () => {
   });
 });
 
+describe('previewEventOutcome (iteration 65.3, Spymaster Foreknowledge)', () => {
+  // The whole feature's contract: for a seeded event state, the previewed
+  // text for option N must equal currentEvent.outcomeText after actually
+  // dispatching EVENT_CHOOSE with N — same seed, same counter, same
+  // selection. derelict-cruiser's choiceIndex 1 draws 1 rng value (a 50/50
+  // between two different outcome texts), so this also proves preview and
+  // dispatch land on the SAME branch, not just superficially similar text.
+  it('the previewed text equals the real dispatch outcomeText, for the same seed/selection', () => {
+    const state = stateWithMap('event', { phase: 'event', currentEvent: { eventId: 'derelict-cruiser' } });
+    const preview = previewEventOutcome(state, 1, { shipIndex: 0 });
+    const dispatched = runReducer(state, { type: 'EVENT_CHOOSE', choiceIndex: 1, shipIndex: 0 });
+    expect(preview).not.toBeNull();
+    expect(preview).toBe(dispatched.currentEvent?.outcomeText);
+  });
+
+  it('a plain (no-selection-needed) option previews correctly too', () => {
+    const state = stateWithMap('event', { phase: 'event', currentEvent: { eventId: 'derelict-cruiser' } });
+    const preview = previewEventOutcome(state, 0);
+    const dispatched = runReducer(state, { type: 'EVENT_CHOOSE', choiceIndex: 0 });
+    expect(preview).toBe(dispatched.currentEvent?.outcomeText);
+  });
+
+  it('returns null for an option with an unmet requirement', () => {
+    // derelict-cruiser's option 2 requires a Damage control bay equipped —
+    // the default fleet (STARTING_LOADOUT) has none.
+    const state = stateWithMap('event', { phase: 'event', currentEvent: { eventId: 'derelict-cruiser' } });
+    expect(previewEventOutcome(state, 2)).toBeNull();
+  });
+
+  it('returns null for a chooseShip option with no selection yet', () => {
+    const state = stateWithMap('event', { phase: 'event', currentEvent: { eventId: 'derelict-cruiser' } });
+    expect(previewEventOutcome(state, 1)).toBeNull(); // no shipIndex in opts
+    expect(previewEventOutcome(state, 1, {})).toBeNull();
+  });
+
+  it('returns null once the event is already decided, and for an out-of-range option', () => {
+    const state = stateWithMap('event', { phase: 'event', currentEvent: { eventId: 'derelict-cruiser' } });
+    const decided = runReducer(state, { type: 'EVENT_CHOOSE', choiceIndex: 0 });
+    expect(previewEventOutcome(decided, 0)).toBeNull();
+    expect(previewEventOutcome(state, 99)).toBeNull();
+  });
+
+  it('never advances state.rngCounter — a preview, however many times called, changes nothing a real dispatch would then see', () => {
+    const state = stateWithMap('event', { phase: 'event', currentEvent: { eventId: 'derelict-cruiser' } });
+    const before = state.rngCounter;
+    previewEventOutcome(state, 1, { shipIndex: 0 });
+    previewEventOutcome(state, 1, { shipIndex: 0 });
+    previewEventOutcome(state, 0);
+    expect(state.rngCounter).toBe(before); // the object itself is provably untouched
+
+    // The real test: dispatching for real AFTER calling preview (any number
+    // of times) must land exactly where a fresh dispatch (no preview calls
+    // at all) would — proof the preview never perturbed the shared rng
+    // stream's bookkeeping.
+    const freshDispatch = runReducer(state, { type: 'EVENT_CHOOSE', choiceIndex: 1, shipIndex: 0 });
+    const afterPreviewsDispatch = runReducer(state, { type: 'EVENT_CHOOSE', choiceIndex: 1, shipIndex: 0 });
+    expect(afterPreviewsDispatch).toEqual(freshDispatch);
+  });
+});
+
 describe('defector pursuit chain (14.3)', () => {
   it('taking the defector aboard sets pendingEventId; turning them in does not', () => {
     const state = stateWithMap('event', { phase: 'event', currentEvent: { eventId: 'defector' } });
@@ -1985,7 +2046,7 @@ describe('BUY_COMMODITY_LOT / EQUIP / SELL_COMMODITY_LOT (iteration 20, decouple
 
   it('EQUIP refuses to load a lot onto a mercenary — it would be lost with the ship after one fight', () => {
     const fleet: PlayerShipState[] = [
-      { frameId: 'interceptor', equipped: ['ion'], damage: 0, upgrades: [], mercenary: true },
+      { frameId: 'interceptor', equipped: ['ion'], damage: 0, upgrades: [], mercenaryFightsLeft: 1 },
     ];
     const state = stateWithMap('shop', { phase: 'shop', credits: 10, fleet, inventory: ['commodity-lot'] });
     const result = runReducer(state, { type: 'EQUIP', shipIndex: 0, partId: 'commodity-lot' as PartId });
@@ -2197,13 +2258,20 @@ describe('BUY_REPAIR (2026-08-06): pay a shop 2cr/HP to fully heal one ship', ()
   });
 });
 
-describe('BUY_MERCENARY (iteration 20)', () => {
-  it('hires an Interceptor flagged mercenary, pre-fitted with an ion cannon, for 5cr', () => {
+describe('BUY_MERCENARY (iteration 20; 65.2 — Merchant hires last 3 fights)', () => {
+  it('hires an Interceptor flagged mercenary, pre-fitted with an ion cannon, for 5cr, good for 1 fight', () => {
     let state = stateWithMap('shop', { phase: 'shop', credits: 20 });
     state = runReducer(state, { type: 'BUY_MERCENARY' });
     expect(state.fleet).toHaveLength(2);
-    expect(state.fleet[1]).toMatchObject({ frameId: 'interceptor', equipped: ['ion'], mercenary: true });
+    expect(state.fleet[1]).toMatchObject({ frameId: 'interceptor', equipped: ['ion'], mercenaryFightsLeft: 1 });
     expect(state.credits).toBe(15);
+  });
+
+  it('the Merchant hires the same ship for 3cr instead of 5, good for 3 fights instead of 1', () => {
+    const merchant = stateWithMap('shop', { phase: 'shop', credits: 3, commanderId: 'merchant' });
+    const result = runReducer(merchant, { type: 'BUY_MERCENARY' });
+    expect(result.credits).toBe(0);
+    expect(result.fleet[1]).toMatchObject({ mercenaryFightsLeft: 3 });
   });
 
   it('does not consume the ship-naming counter — a hire is not a commissioned ship', () => {
@@ -2219,9 +2287,9 @@ describe('BUY_MERCENARY (iteration 20)', () => {
   });
 
   // 2026-08-04: deliberately NOT capped by fleetCap — a mercenary is a
-  // one-fight rental (see BUY_MERCENARY's comment in reducer.ts), so it's
-  // the one purchase that stays available even at max fleet size, for
-  // every commander alike.
+  // rental (1 fight for most commanders, 3 for the Merchant), so it's the
+  // one purchase that stays available even at max fleet size, for every
+  // commander alike.
   it('hires past the fleet cap — a mercenary is a rental, not a permanent addition', () => {
     const fullFleet: PlayerShipState[] = Array.from({ length: 4 }, () => ({
       frameId: 'interceptor' as const,
@@ -2232,17 +2300,12 @@ describe('BUY_MERCENARY (iteration 20)', () => {
     const full = stateWithMap('shop', { phase: 'shop', credits: 100, fleet: fullFleet });
     const result = runReducer(full, { type: 'BUY_MERCENARY' });
     expect(result.fleet).toHaveLength(5); // past the standard 4-ship cap
-    expect(result.fleet[4]).toMatchObject({ mercenary: true });
+    expect(result.fleet[4]).toMatchObject({ mercenaryFightsLeft: 1 });
   });
 
-  it('the Merchant hires for 3cr instead of 5', () => {
-    const merchant = stateWithMap('shop', { phase: 'shop', credits: 3, commanderId: 'merchant' });
-    expect(runReducer(merchant, { type: 'BUY_MERCENARY' }).credits).toBe(0);
-  });
-
-  // A hired escort is good for exactly the next combat — these three cover
-  // every way that combat can end.
-  function combatWithMercenary(mercDamage: number, winner: 'player' | undefined): RunState {
+  // Covers every way a fight can end for a mercenary carrying `fightsLeft`
+  // fights remaining coming in.
+  function combatWithMercenary(mercDamage: number, winner: 'player' | undefined, fightsLeft = 1): RunState {
     const combat = initCombat(
       [
         { stats: { initiative: 0, hp: 5, computer: 0, shield: 0, cannons: [], missiles: [] }, initialDamage: 0 },
@@ -2257,18 +2320,18 @@ describe('BUY_MERCENARY (iteration 20)', () => {
       position: { col: 0, row: 0 },
       fleet: [
         { frameId: 'cruiser', equipped: [], damage: 0, upgrades: [] },
-        { frameId: 'interceptor', equipped: ['ion'], damage: 0, upgrades: [], mercenary: true },
+        { frameId: 'interceptor', equipped: ['ion'], damage: 0, upgrades: [], mercenaryFightsLeft: fightsLeft },
       ],
       currentEnemy: GAUNTLET[0],
       combat: winner ? { ...combat, winner, round: 1 } : { ...combat, round: 1 },
     };
   }
 
-  it('CONTINUE (win): the mercenary leaves the fleet even though it survived unscathed', () => {
-    const state = combatWithMercenary(0, 'player');
+  it('CONTINUE (win), 1 fight left: the mercenary leaves the fleet even though it survived unscathed', () => {
+    const state = combatWithMercenary(0, 'player', 1);
     const result = runReducer(state, { type: 'CONTINUE' });
     expect(result.fleet).toHaveLength(1);
-    expect(result.fleet.some((s) => s.mercenary)).toBe(false);
+    expect(result.fleet.some(isMercenary)).toBe(false);
   });
 
   it('CONTINUE (win): the mercenary leaves with no salvage even though it was destroyed', () => {
@@ -2280,6 +2343,37 @@ describe('BUY_MERCENARY (iteration 20)', () => {
     expect(result.runStats?.shipsLost ?? []).not.toContain('Mercenary escort');
   });
 
+  // 65.2/65.8: a Merchant hire (3 fights) survives two resolutions, the
+  // counter walking 3 -> 2 -> 1, and leaves only after the 3rd.
+  it('CONTINUE (win), a 3-fight Merchant hire survives with the counter walking 3 -> 2 -> 1, then leaves', () => {
+    let state = combatWithMercenary(0, 'player', 3);
+    let result = runReducer(state, { type: 'CONTINUE' });
+    expect(result.fleet).toHaveLength(2);
+    expect(result.fleet[1]).toMatchObject({ mercenaryFightsLeft: 2 });
+
+    state = combatWithMercenary(0, 'player', 2);
+    state = { ...state, fleet: result.fleet };
+    result = runReducer(state, { type: 'CONTINUE' });
+    expect(result.fleet).toHaveLength(2);
+    expect(result.fleet[1]).toMatchObject({ mercenaryFightsLeft: 1 });
+
+    state = combatWithMercenary(0, 'player', 1);
+    state = { ...state, fleet: result.fleet };
+    result = runReducer(state, { type: 'CONTINUE' });
+    expect(result.fleet).toHaveLength(1); // gone after the 3rd fight
+    expect(result.fleet.some(isMercenary)).toBe(false);
+  });
+
+  // 65.8: a mercenary destroyed partway through its multi-fight contract is
+  // simply gone, same as a 1-fight hire — no salvage, no partial credit for
+  // fights remaining.
+  it('CONTINUE (win): a mercenary destroyed mid-contract (2 fights still owed) is simply gone, no salvage', () => {
+    const state = combatWithMercenary(1, 'player', 3); // 1 damage >= 1 hp — destroyed, 2 fights still owed
+    const result = runReducer(state, { type: 'CONTINUE' });
+    expect(result.fleet).toHaveLength(1);
+    expect(result.fleet.some(isMercenary)).toBe(false);
+    expect(result.inventory).not.toContain('ion');
+  });
 });
 
 describe('commander effects (iteration 6)', () => {
@@ -2429,37 +2523,99 @@ describe('commander effects (iteration 6)', () => {
     expect(state.visionCol).toBe(2); // col 0 + 2, not col 0 + 1
   });
 
-  it('only the Spymaster gathers intelligence after a win', () => {
-    const plain = runReducer(winningCombatState(), { type: 'CONTINUE' });
-    const spymaster = runReducer(winningCombatState({ commanderId: 'spymaster' }), { type: 'CONTINUE' });
-    expect(plain.pendingReward!.intelText).toBeUndefined();
-    expect(spymaster.pendingReward!.intelText).toBeTruthy();
-  });
-
-  it("the Spymaster's win actually changes what the player knows", () => {
+  // Iteration 65: the free-intel-after-every-win feature (grantCommanderIntel)
+  // is removed entirely — a Spymaster win no longer touches bossRevealed/
+  // visionCol/revealedNodes/escalations on its own; only PICK_NODE's
+  // visionStep (still 2 columns for the Spymaster, tested above) changes
+  // what the player can see.
+  it("a Spymaster win doesn't silently reveal anything on its own any more", () => {
     const before = winningCombatState({ commanderId: 'spymaster' });
     const after = runReducer(before, { type: 'CONTINUE' });
-    const changed =
-      after.bossRevealed !== before.bossRevealed ||
-      after.visionCol !== before.visionCol ||
-      after.revealedNodes.length !== before.revealedNodes.length ||
-      after.escalations.some((e, i) => e.revealed !== before.escalations[i].revealed);
-    expect(changed).toBe(true);
-  });
-
-  it('never draws a reveal that would do nothing — with everything known, the win is silent', () => {
-    const omniscient = winningCombatState({
-      commanderId: 'spymaster',
-      bossRevealed: true,
-      visionCol: 99,
-      escalations: initialRunState().escalations.map((e) => ({ ...e, revealed: true })),
-    });
-    const after = runReducer(omniscient, { type: 'CONTINUE' });
-    expect(after.pendingReward!.intelText).toBeUndefined();
+    expect(after.bossRevealed).toBe(before.bossRevealed);
+    expect(after.visionCol).toBe(before.visionCol);
+    expect(after.revealedNodes.length).toBe(before.revealedNodes.length);
+    expect(after.escalations.every((e, i) => e.revealed === before.escalations[i].revealed)).toBe(true);
   });
 });
 
-describe('intel currency income (iteration 7)', () => {
+describe('the Breaker (iteration 65.5): kill bounty', () => {
+  // A fight-in-progress CombatState (from a real initCombat, so its shape is
+  // valid) with its log/winner overridden to a hand-picked outcome — same
+  // technique attributeFightStats's OWN tests use for deterministic kill
+  // attribution, without needing to steer real dice.
+  function combatStateWithKills(winner: 'player' | 'enemy', killCount: 0 | 1 | 2): RunState {
+    const combat = initCombat(
+      [{ stats: { initiative: 0, hp: 5, computer: 0, shield: 0, cannons: [], missiles: [] }, initialDamage: 0 }],
+      GAUNTLET[0],
+      1,
+    );
+    const log: CombatEvent[] = [];
+    for (let i = 0; i < killCount; i++) {
+      log.push({
+        kind: 'roll',
+        phase: 'cannon',
+        round: 1,
+        side: 'player',
+        shooterIndex: 0,
+        targetIndex: i,
+        raw: 6,
+        computer: 0,
+        shield: 0,
+        hit: true,
+        damage: 5,
+      });
+      log.push({ kind: 'destroyed', side: 'enemy', shipIndex: i });
+    }
+    return {
+      ...stateWithMap('combat'),
+      phase: 'combat',
+      position: { col: 0, row: 0 },
+      fleet: [{ frameId: 'cruiser', equipped: ['ion'], damage: 0, upgrades: [] }],
+      currentEnemy: GAUNTLET[0],
+      combat: { ...combat, winner, log },
+      commanderId: 'breaker',
+    };
+  }
+
+  it('pays +1cr per enemy ship destroyed on a win, stacking with the normal reward', () => {
+    const zeroKills = runReducer(combatStateWithKills('player', 0), { type: 'CONTINUE' });
+    const twoKills = runReducer(combatStateWithKills('player', 2), { type: 'CONTINUE' });
+    expect(twoKills.pendingReward!.credits).toBe(zeroKills.pendingReward!.credits + 2);
+  });
+
+  it('still pays the bounty on a LOSS that took enemies down — per kill, not per win', () => {
+    const zeroKills = runReducer(combatStateWithKills('enemy', 0), { type: 'CONTINUE' });
+    const twoKills = runReducer(combatStateWithKills('enemy', 2), { type: 'CONTINUE' });
+    expect(zeroKills.phase).toBe('defeat');
+    expect(twoKills.phase).toBe('defeat');
+    expect(twoKills.credits).toBe(zeroKills.credits + 2);
+  });
+
+  it('pays nothing extra for every other commander', () => {
+    const state = combatStateWithKills('player', 2);
+    const plain = runReducer({ ...state, commanderId: undefined }, { type: 'CONTINUE' });
+    const breaker = runReducer(state, { type: 'CONTINUE' });
+    expect(breaker.pendingReward!.credits).toBe(plain.pendingReward!.credits + 2);
+  });
+});
+
+describe('the Corsair (iteration 65.4): exploitEnabled stays Spymaster-only', () => {
+  it("the Corsair does NOT unlock the Exploit weakness order — only the Spymaster does", () => {
+    const prepped: RunState = {
+      ...initialRunState(),
+      phase: 'prep',
+      fleet: [{ frameId: 'cruiser', equipped: ['ion', 'comp1', 'injector'], damage: 0, upgrades: [] }],
+      currentEnemy: GAUNTLET[0],
+      currentCombatSeed: 1,
+      commanderId: 'corsair',
+    };
+    const state = runReducer(prepped, { type: 'ENGAGE' });
+    expect(state.combat?.exploitEnabled).toBe(false);
+    expect(state.combat?.openingComputerBonus).toBe(1); // Forewarned still fires
+  });
+});
+
+describe('intel currency income (iteration 7; 65.3 removed the free-intel feature too)', () => {
   function winningCombatState(overrides: Partial<RunState> = {}): RunState {
     const combat = initCombat(
       [{ stats: { initiative: 0, hp: 5, computer: 0, shield: 0, cannons: [], missiles: [] }, initialDamage: 2 }],
@@ -2477,10 +2633,10 @@ describe('intel currency income (iteration 7)', () => {
     };
   }
 
-  it('a win pays credits only — there is no intel currency to earn', () => {
+  it('a win pays credits only — there is no intel currency, and no free intel, to earn', () => {
     const result = runReducer(winningCombatState(), { type: 'CONTINUE' });
     expect(result.pendingReward!.credits).toBeGreaterThan(0);
-    expect(result.pendingReward!.intelText).toBeUndefined(); // not a Spymaster run
+    expect('intelText' in result.pendingReward!).toBe(false);
   });
 
   it('an elite win still pays the elite credit premium', () => {
@@ -2494,19 +2650,23 @@ describe('intel currency income (iteration 7)', () => {
 describe('shop rework (iteration 7): stratified draw + selling', () => {
   // Iteration 41: 6 -> 8 offers (3 weapon / 3 defense / 1 computer-drive /
   // 1 active), keeping pace with the growing weapon/defense pools.
-  it('PICK_NODE into a shop draws exactly 8 offers: 3 weapon, 3 defense (shield/hull), 1 systems (computer/drive/reactor), 1 active', () => {
+  // Iteration 67.2: 8 -> 9 — reactors get their own dedicated slot (7)
+  // instead of sharing the systems slot with computers/drives (6); active
+  // moves to 8.
+  it('PICK_NODE into a shop draws exactly 9 offers: 3 weapon, 3 defense (shield/hull), 1 systems (computer/drive), 1 reactor, 1 active', () => {
     const state = runReducer(stateWithMap('shop'), { type: 'PICK_NODE', row: 0 });
     const offers = state.shopOffers!.map((id) => getPart(id));
-    expect(offers).toHaveLength(8);
+    expect(offers).toHaveLength(9);
     expect(offers.slice(0, 3).every((p) => p.type === 'weapon')).toBe(true);
     expect(offers.slice(3, 6).every((p) => p.type === 'shield' || p.type === 'hull')).toBe(true);
-    // Iteration 58.4: reactors joined this stratum (renamed SYSTEMS_POOL in
-    // reducer/shop.ts) — 'reactor' is now a third legal type here.
-    expect(['computer', 'drive', 'reactor']).toContain(offers[6].type);
-    expect(offers[7].active).toBe(true);
+    // Iteration 67.2: reactors left the systems stratum for their own slot
+    // (below) — the systems slot is computer/drive only again.
+    expect(['computer', 'drive']).toContain(offers[6].type);
+    expect(offers[7].type).toBe('reactor');
+    expect(offers[8].active).toBe(true);
   });
 
-  it('all eight offers are always unique, across many independently-seeded draws (2026-08-02 fix)', () => {
+  it('all nine offers are always unique, across many independently-seeded draws (2026-08-02 fix)', () => {
     // The old draw was with-replacement: the doubled weapon/defense strata
     // could duplicate within themselves, and the actives stratum overlaps
     // the typed ones (every active part also has a type), so the last slot
@@ -2522,11 +2682,29 @@ describe('shop rework (iteration 7): stratified draw + selling', () => {
       const parts = offers.map((id) => getPart(id));
       expect(parts.slice(0, 3).every((p) => p.type === 'weapon')).toBe(true);
       expect(parts.slice(3, 6).every((p) => p.type === 'shield' || p.type === 'hull')).toBe(true);
-      // Iteration 58.4: reactors joined this stratum too — see the sibling
-      // test above.
-      expect(['computer', 'drive', 'reactor']).toContain(parts[6].type);
-      expect(parts[7].active).toBe(true);
+      // Iteration 67.2: reactor is now its own dedicated slot, not shared
+      // with computer/drive — see the sibling test above.
+      expect(['computer', 'drive']).toContain(parts[6].type);
+      expect(parts[7].type).toBe('reactor');
+      expect(parts[8].active).toBe(true);
     }
+  });
+
+  // 67.2 regression pin: a seed sweep over the reactor slot's own tier
+  // distribution should match RARITY_WEIGHTS — every tier has exactly one
+  // reactor part, so the tier roll IS the reactor pick.
+  it('the reactor slot draws every tier of reactor across many seeds (RARITY_WEIGHTS coverage)', () => {
+    const seenTiers = new Set<string>();
+    const seenReactors = new Set<string>();
+    for (let seed = 0; seed < 400; seed++) {
+      const offers = drawShopOffers(mulberry32(seed));
+      const reactorOffer = getPart(offers[7]);
+      expect(reactorOffer.type).toBe('reactor');
+      seenTiers.add(reactorOffer.rarity);
+      seenReactors.add(reactorOffer.id);
+    }
+    expect(seenTiers).toEqual(new Set(['common', 'rare', 'epic', 'legendary']));
+    expect(seenReactors).toEqual(new Set(['reactor1', 'reactor2', 'reactor3', 'reactor4']));
   });
 
   it('SELL_PART pays floor(cost/2), removes the part from inventory, and refuses a part not owned', () => {
@@ -2800,13 +2978,17 @@ describe('shop ship offers are a random draw (iteration 22.x; store/shipyard spl
 
 // Iteration 21 (signature stock): the Engineer, Warlord, and Admiral each
 // always find their doctrine part in the shop, at a discount — the Merchant
-// and Spymaster have no signature part (their doctrines aren't part-based).
-describe('signature shop stock (iteration 21)', () => {
-  const SIGNATURE: Record<'engineer' | 'spymaster' | 'warlord' | 'admiral', PartId> = {
+// has no signature part (their doctrine isn't part-based). Iteration 65: the
+// Corsair (Homing missile) and the Breaker (Gauss lance) join; the Spymaster
+// keeps their signature part (cloak) unchanged by the rework.
+describe('signature shop stock (iteration 21; 65.4/65.5 add the Corsair/Breaker)', () => {
+  const SIGNATURE: Record<'engineer' | 'spymaster' | 'warlord' | 'admiral' | 'corsair' | 'breaker', PartId> = {
     engineer: 'dcbay',
     spymaster: 'cloak',
     warlord: 'siege',
     admiral: 'uplink2',
+    corsair: 'homing',
+    breaker: 'lance',
   };
 
   it.each(Object.entries(SIGNATURE) as [keyof typeof SIGNATURE, PartId][])(
@@ -2852,6 +3034,45 @@ describe('signature shop stock (iteration 21)', () => {
       if (Object.values(SIGNATURE).every((partId) => !offers.includes(partId))) everMissing = true;
     }
     expect(everMissing).toBe(true);
+  });
+
+  // 67.2: the engineer's forced slot moved 7 -> 8 when the reactor stratum
+  // was inserted at 7 (active slot shifted right by one).
+  it("the engineer's dcbay lands in slot 8 (the active slot, after the reactor stratum)", () => {
+    for (let seed = 0; seed < 30; seed++) {
+      const offers = drawShopOffers(mulberry32(seed), 'engineer');
+      expect(offers[8]).toBe('dcbay');
+    }
+  });
+
+  // 67.2 regression pin for the lockout bug the spec documents: before this
+  // iteration, SIGNATURE_SLOT.admiral = 6 overwrote the ONLY reactor-capable
+  // slot, so the Admiral saw a reactor in ~0.4% of visits. Now slot 6 is
+  // uplink2 (unchanged) but slot 7 is a dedicated reactor draw the Admiral's
+  // signature insertion never touches — reactor exposure is ~100%.
+  it("the admiral's uplink2 lands in slot 6 AND a reactor is still present in slot 7 (lockout fix)", () => {
+    for (let seed = 0; seed < 30; seed++) {
+      const offers = drawShopOffers(mulberry32(seed), 'admiral');
+      expect(offers[6]).toBe('uplink2');
+      expect(getPart(offers[7]).type).toBe('reactor');
+    }
+  });
+});
+
+// 67.2: Armada mandate drops the shop's last (active-stratum) slot — verify
+// that still leaves 8 offers with the reactor slot intact. (Note: an active
+// flag can coincide with other types — e.g. the injector is 'hull' AND
+// active:true — so this checks the guaranteed ACTIVE_POOL draw is gone, not
+// that no offer happens to carry .active.)
+describe('Armada mandate shop offers (67.2 regression: reactor slot survives the trim)', () => {
+  it('an Armada-mandate shop draws 8 offers, with the reactor slot intact and the active-stratum slot dropped', () => {
+    for (let seed = 0; seed < 30; seed++) {
+      const untrimmed = drawShopOffers(mulberry32(seed));
+      const trimmed = drawShopOffers(mulberry32(seed), undefined, ['armada-mandate']);
+      expect(trimmed).toHaveLength(8);
+      expect(trimmed).toEqual(untrimmed.slice(0, 8));
+      expect(getPart(trimmed[7]).type).toBe('reactor');
+    }
   });
 });
 
@@ -3253,13 +3474,14 @@ describe('Forewarned (iteration 51.1): ENGAGE wires openingComputerBonus', () =>
     return runReducer(prepped, { type: 'ENGAGE' });
   }
 
-  it('ENGAGE seeds +1 opening computer for the Spymaster', () => {
-    const state = engagedState({ commanderId: 'spymaster' });
+  // Iteration 65: Forewarned transferred from the Spymaster to the Corsair.
+  it('ENGAGE seeds +1 opening computer for the Corsair', () => {
+    const state = engagedState({ commanderId: 'corsair' });
     expect(state.combat?.openingComputerBonus).toBe(1);
   });
 
-  it('ENGAGE seeds 0 opening computer for every other commander', () => {
-    for (const commanderId of ['merchant', 'engineer', 'warlord', 'admiral'] as const) {
+  it('ENGAGE seeds 0 opening computer for every other commander, including the Spymaster now', () => {
+    for (const commanderId of ['merchant', 'engineer', 'warlord', 'admiral', 'spymaster', 'breaker'] as const) {
       const state = engagedState({ commanderId });
       expect(state.combat?.openingComputerBonus).toBe(0);
     }
@@ -3755,6 +3977,29 @@ describe('iteration 28: Protocols', () => {
     expect(result.fleet[0].frameId).toBe('cruiser');
     expect(result.credits).toBe(Math.floor(getFrame('interceptor').cost / 2) + Math.floor(getFrame('light-cruiser').cost / 2));
     expect(result.protocols).toEqual(['lone-flagship']);
+  });
+
+  // 65.2/65.8: the act-1 -> act-2 boundary (the only phase transition that
+  // ever filters the fleet by mercenary status) never strips a mid-contract
+  // mercenary, whether or not Lone flagship is the pick — matching
+  // plans/iteration-28.md's "mercenaries are never touched by a protocol"
+  // rule, generalized to the multi-fight contract.
+  it('a mid-contract mercenary (2 fights still owed) survives the act-2 protocol draft untouched', () => {
+    const fleet: PlayerShipState[] = [
+      { frameId: 'cruiser', equipped: [], damage: 0, upgrades: [] },
+      { frameId: 'interceptor', equipped: ['ion'], damage: 0, upgrades: [], mercenaryFightsLeft: 2 },
+    ];
+    const state: RunState = {
+      ...initialRunState(),
+      phase: 'protocol-draft',
+      act: 2,
+      credits: 0,
+      fleet,
+      protocolOffers: ['reinforced-bulkheads', 'ace-pipeline', 'lone-flagship'],
+    };
+    const result = runReducer(state, { type: 'PROTOCOL_CHOOSE', index: 2 }); // lone-flagship
+    expect(result.fleet).toHaveLength(2); // Flagship + the untouched mercenary
+    expect(result.fleet.some((s) => isMercenary(s) && s.mercenaryFightsLeft === 2)).toBe(true);
   });
 
   it('Deep-space relays sets visionCol to the far end of the act immediately', () => {

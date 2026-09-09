@@ -52,7 +52,7 @@ export const GAUNTLET: EnemyDef[] = [
     // (comp 1 now lets a 5 also hit): col3-typical fleet's win rate moved
     // 44% -> see scripts/balance.ts's table. See plans/iteration-22.md 22.0
     // for the full diagnosis.
-    blurb: 'Computers beat piloting.',
+    blurb: 'Accuracy beats piloting.',
     groups: solo('cruiser', 1, {
       initiative: 1,
       hp: 3,
@@ -91,7 +91,7 @@ export const GAUNTLET: EnemyDef[] = [
   {
     id: 'sniper',
     name: 'Sniper',
-    blurb: 'Piloting blunts high computers.',
+    blurb: 'Piloting blunts high accuracy.',
     groups: solo('sniper', 1, {
       initiative: 2,
       hp: 2,
@@ -498,7 +498,7 @@ const ESCORTED_SNIPER: EnemyDef = {
 const SNIPER_PAIR: EnemyDef = {
   id: 'sniper-pair',
   name: 'Sniper pair',
-  blurb: 'Piloting blunts high computers — twice over.',
+  blurb: 'Piloting blunts high accuracy — twice over.',
   groups: solo('sniper', 2, {
     initiative: 2,
     hp: 2,
@@ -1259,7 +1259,7 @@ const VOID_CITADEL: EnemyDef = {
   id: 'citadel',
   name: 'Void Citadel',
   blurb:
-    'Demands lances, optics, or computer 6 — piloting 5 is a statement — and cannons, not missiles. Its pickets you can actually hit.',
+    'Demands lances, optics, or accuracy 6 — piloting 5 is a statement — and cannons, not missiles. Its pickets you can actually hit.',
   groups: [
     {
       label: 'citadel',

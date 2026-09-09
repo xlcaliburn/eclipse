@@ -47,7 +47,7 @@ export const COUNTER_PROTOCOLS: Record<CounterProtocolId, CounterProtocolDef> = 
     id: 'targeting-arrays',
     tier: 'silver',
     name: 'Targeting arrays',
-    blurb: 'Every enemy ship gains +1 computer.',
+    blurb: 'Every enemy ship gains +1 accuracy.',
   },
   'evasive-doctrine': {
     id: 'evasive-doctrine',

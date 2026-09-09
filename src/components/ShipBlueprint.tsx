@@ -21,7 +21,7 @@ const SLOT_KIND_LABEL: Record<SlotKind, string> = {
 const SLOT_KIND_HINT: Record<SlotKind, string> = {
   weapon: 'Weapons only',
   defense: 'Piloting or hull parts only',
-  systems: 'Computer or drive parts only',
+  systems: 'Accuracy or drive parts only',
   universal: 'Any part, including cargo',
 };
 

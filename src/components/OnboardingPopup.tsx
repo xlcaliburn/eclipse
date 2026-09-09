@@ -19,7 +19,7 @@ const CONTENT: Record<OnboardingKey, { title: string; body: React.ReactNode }> =
     title: 'The dice roll',
     body: (
       <>
-        <p className="tutorial-row__formula">roll + Computer − Piloting ≥ 6</p>
+        <p className="tutorial-row__formula">roll + Accuracy − Piloting ≥ 6</p>
         <p className="tutorial-row__hint">Natural 6 always hits. Natural 1 always misses.</p>
         <div className="tutorial-dice-example">
           <WeaponDie damage={2} kind="cannon" size={24} />

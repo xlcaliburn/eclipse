@@ -1,9 +1,14 @@
 import { useEffect } from 'react';
 import { playSfx } from '../audio';
-import { playerShipLabel } from '../game/ship';
+import type { CommanderId } from '../game/commanders';
+import { frameDisplayName } from '../game/frames';
+import type { ProtocolId } from '../game/protocols';
+import { effectiveSlotLayout, playerShipLabel, upgradeCapFor } from '../game/ship';
 import { seedToCode } from '../game/seedCode';
 import type { PlayerShipState, RunStats } from '../game/types';
+import { ShipBlueprint } from './ShipBlueprint';
 import { FrameSilhouette } from './ShipSilhouette';
+import { UpgradeBadgeRow } from './UpgradeBadgeRow';
 import { useCopyToClipboard } from './useCopyToClipboard';
 
 interface EndScreenProps {
@@ -13,6 +18,13 @@ interface EndScreenProps {
   credits: number;
   visitedCount: number;
   fleet: PlayerShipState[];
+  // Iteration 66: needed for an accurate per-ship slot layout/augment cap in
+  // the postgame Hangar recap below (Warlord's bonus Flagship slot, the
+  // Lone-flagship protocol's +2, hull-mark bonus slots) — without these a
+  // Warlord/lone-flagship/marked run's recap would under-report real slot
+  // counts, same accuracy concern effectiveSlotLayout's own comment raises.
+  commanderId?: CommanderId;
+  protocols?: ProtocolId[];
   // Iteration 18: the run's cumulative record (optional — a resumed pre-18
   // save has none) and, for dailies, the copyable result.
   runStats?: RunStats;
@@ -34,6 +46,8 @@ export function EndScreen({
   credits,
   visitedCount,
   fleet,
+  commanderId,
+  protocols,
   runStats,
   dailyShare,
   seed,
@@ -68,14 +82,6 @@ export function EndScreen({
           : `Your fleet was destroyed in act ${act}, column ${column + 1}.`}
       </p>
 
-      {won && (
-        <div className="end-screen__fleet">
-          {fleet.map((ship, i) => (
-            <FrameSilhouette key={i} frameId={ship.frameId} size={64} />
-          ))}
-        </div>
-      )}
-
       <dl className="end-screen__stats stat-grid">
         <dt>Systems explored</dt>
         <dd>{visitedCount}</dd>
@@ -108,6 +114,52 @@ export function EndScreen({
           </>
         )}
       </dl>
+
+      {/* Iteration 66: the postgame Hangar — a tester specifically asked for
+          "a postgame hangar screen where you can see what gear you had on
+          your ships. Mostly for sending screenshots," and a second quote
+          from the same feedback ("This is the loadout I had when I finally
+          beat this encounter") wasn't scoped to wins. Shown on BOTH victory
+          and defeat, deliberately — "here's what killed me" is exactly as
+          screenshot-worthy as "here's what won it," and gating this on
+          `won` the way the old victory-only silhouette row used to would
+          silently drop the more common outcome (most runs end in defeat)
+          from the one screen built to answer "what did I have." This
+          section replaces that row outright rather than keeping both
+          — a bare frame silhouette with no loadout detail was always a
+          weak stand-in for the real thing, and every ship's frame is
+          still visible here too, via FrameSilhouette in each card's
+          header. */}
+      <section className="end-screen__hangar">
+        <h3 className="end-screen__hangar-title">Hangar</h3>
+        <div className="end-screen__hangar-grid">
+          {fleet.map((ship, i) => {
+            const layout = effectiveSlotLayout(ship.frameId, ship.upgrades, protocols, commanderId, ship.mark);
+            const emptyAugmentSlots = upgradeCapFor(ship, commanderId) - ship.upgrades.length;
+            return (
+              <div key={i} className="hangar-card">
+                <div className="ship-card__header">
+                  <FrameSilhouette frameId={ship.frameId} size={32} />
+                  <span className="ship-card__name">
+                    {playerShipLabel(fleet, i)}
+                    <span className="ship-card__frame">{frameDisplayName(ship.frameId, ship.mark)}</span>
+                    {(ship.kills ?? 0) > 0 && (
+                      <span
+                        className="ship-card__kills"
+                        title={`${ship.kills} kill${ship.kills === 1 ? '' : 's'} · survived ${ship.fightsSurvived ?? 0} fight${(ship.fightsSurvived ?? 0) === 1 ? '' : 's'}`}
+                      >
+                        ☠ {ship.kills}
+                      </span>
+                    )}
+                  </span>
+                </div>
+                <UpgradeBadgeRow upgrades={ship.upgrades} emptySlots={emptyAugmentSlots} />
+                <ShipBlueprint layout={layout} equipped={ship.equipped} />
+              </div>
+            );
+          })}
+        </div>
+      </section>
 
       {dailyShare && (
         <div className="end-screen__daily">

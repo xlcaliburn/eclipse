@@ -65,7 +65,23 @@ import type { RunState } from './types';
 // `commandPoints`/etc. — a pre-v9 save resumed mid-fight would have
 // `flakRemaining` simply `undefined`, throwing the moment anything read
 // `.player`/`.enemy` off it.
-export const SAVE_VERSION = 9;
+// v10 (iteration 65, the commander roster rework): two independent shape
+// changes, either alone would force this bump. (1)
+// `PlayerShipState.mercenary?: boolean` became `mercenaryFightsLeft?:
+// number` — a v9 mercenary (the old boolean) would load as neither a
+// mercenary nor a commissioned ship (isMercenary reads the new field, which
+// simply wouldn't exist), the same "new required-shape field silently
+// misread" hazard v8/v9's own bumps addressed, except here it's a field
+// losing its old meaning rather than a new one appearing. (2) the
+// Spymaster's free-intel feature — RewardSummary.intelText — is removed
+// outright; a v9 save mid-'reward' phase from a Spymaster win has nothing
+// wrong shape-wise (the field is simply absent from a v10-shaped
+// RewardSummary type), but is still exactly the "iteration whose mid-run
+// meaning changed" class NEW_RUN/isValidRunState was never meant to
+// reconcile — no migration, the save is simply invalid. commanderId's union
+// grew by 2 ('corsair', 'breaker') — a string, not shape-validated here, so
+// old saves' existing ids just keep working regardless.
+export const SAVE_VERSION = 10;
 const SAVE_KEY = 'eclipse.save.v1';
 // Iteration 18: the daily run gets its own slot so it can coexist with a
 // standard run; a small separate record tracks today's attempt + result.

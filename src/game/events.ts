@@ -162,7 +162,7 @@ export function describeRequirement(req: EventRequirement): string {
     case 'everyShipInitiativeAtLeast':
       return `requires every ship at initiative ${req.value}+`;
     case 'anyShipComputerAtLeast':
-      return `requires a ship with computer ${req.value}+`;
+      return `requires a ship with accuracy ${req.value}+`;
     case 'creditsAtLeast':
       return `requires ${req.value}+ credits`;
     case 'inventoryAtLeast':
@@ -791,6 +791,16 @@ function pay(state: RunState, delta: number, outcomeText: string): EventResoluti
   return { state: { ...state, credits: clampCredits(state.credits + delta) }, outcomeText };
 }
 
+// Iteration 65 (the Spymaster, reworked): event choices never RAISE heat —
+// generalizes the old salvage-claim-only doctrine hook to every heat-priced
+// event option. Reductions still apply unconditionally for everyone,
+// Spymaster included (blackout-run's two negative deltas) — this only ever
+// short-circuits a POSITIVE delta.
+function eventHeat(state: RunState, delta: number): number {
+  if (delta > 0 && state.commanderId === 'spymaster') return state.heat;
+  return addHeat(state.heat, delta);
+}
+
 function grant(state: RunState, partId: PartId, outcomeText: string): EventResolution {
   return { state: { ...state, inventory: [...state.inventory, partId] }, outcomeText };
 }
@@ -1173,13 +1183,14 @@ export function resolveEventChoice(
       if (choiceIndex === 0) {
         return { state, outcomeText: 'You leave the field behind.' };
       }
-      // Iteration 21: the Spymaster knows the patrol schedules — salvage
-      // claims cost them no heat at all, the one doctrine hook this event
-      // has. Everyone else pays the normal price.
+      // Iteration 65: this event used to be the Spymaster's one bespoke
+      // heat hook — generalized into eventHeat below (every event choice
+      // never raises heat for the Spymaster now), but the flavor text
+      // still forks on it since it reads well.
       const spymaster = state.commanderId === 'spymaster';
       if (choiceIndex === 1) {
         return {
-          state: { ...state, credits: state.credits + 8, heat: spymaster ? state.heat : addHeat(state.heat, 1) },
+          state: { ...state, credits: state.credits + 8, heat: eventHeat(state, 1) },
           outcomeText: spymaster
             ? 'You strip the field for 8 credits — you know these patrol routes; no one is watching.'
             : 'You strip the field for 8 credits — the extra time in the open costs you a point of heat.',
@@ -1187,7 +1198,7 @@ export function resolveEventChoice(
       }
       // choiceIndex 2: thorough sweep — more credits, more heat.
       return {
-        state: { ...state, credits: state.credits + 12, heat: spymaster ? state.heat : addHeat(state.heat, 2) },
+        state: { ...state, credits: state.credits + 12, heat: eventHeat(state, 2) },
         outcomeText: spymaster
           ? 'A thorough sweep nets 12 credits — timed clean around the patrol schedule, no heat at all.'
           : 'A thorough sweep nets 12 credits — but lingering that long draws real attention: +2 heat.',
@@ -1200,7 +1211,7 @@ export function resolveEventChoice(
       }
       // choiceIndex 1: take the fragment.
       return {
-        state: { ...state, relicFragments: 1, heat: addHeat(state.heat, 1) },
+        state: { ...state, relicFragments: 1, heat: eventHeat(state, 1) },
         outcomeText:
           'You pry the fragment loose — the effort lights up every scanner in the sector. First fragment secured.',
       };
@@ -1251,7 +1262,7 @@ export function resolveEventChoice(
         state: {
           ...state,
           relicFragments: 3,
-          heat: addHeat(state.heat, 2),
+          heat: eventHeat(state, 2),
           inventory: [...state.inventory, ANCIENT_ARTIFACT_PART_ID],
         },
         outcomeText: 'You take the final fragment by force — the reliquary screams an alarm. The Ancient artifact is assembled.',
@@ -1264,7 +1275,7 @@ export function resolveEventChoice(
       }
       if (choiceIndex === 1) {
         return {
-          state: { ...state, heat: addHeat(state.heat, 1) },
+          state: { ...state, heat: eventHeat(state, 1) },
           outcomeText: 'You slip past the picket — the extra attention costs a point of heat.',
         };
       }
@@ -1415,7 +1426,7 @@ export function resolveEventChoice(
       }
       if (choiceIndex === 1) {
         return {
-          state: { ...state, heat: addHeat(state.heat, 1) },
+          state: { ...state, heat: eventHeat(state, 1) },
           outcomeText:
             'You cut a hull free and power up its emergency thrusters — the drifting cluster is not as dead as it looks. Win, and the berthing rights are yours.',
           ambushEnemy: easyRaidersForAmbush(state.act, rng),

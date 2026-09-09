@@ -28,7 +28,7 @@ interface PartCardProps {
 // separate pass — see parts.ts.
 const TYPE_LABEL: Record<Part['type'], string> = {
   weapon: 'Weapon',
-  computer: 'Computer',
+  computer: 'Accuracy',
   shield: 'Piloting',
   hull: 'Hull',
   drive: 'Drive',

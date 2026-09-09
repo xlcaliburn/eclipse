@@ -150,7 +150,7 @@ export function CombatScreen({
     convergenceRoundsAway === 2 || convergenceRoundsAway === 1
       ? `Fire-control convergence in ${convergenceRoundsAway} round${convergenceRoundsAway === 1 ? '' : 's'}.`
       : combat.round >= CONVERGENCE_ONSET_ROUND
-        ? `Convergence +${convergenceBonus(combat.round)} computer (all ships).`
+        ? `Convergence +${convergenceBonus(combat.round)} accuracy (all ships).`
         : null;
 
   // Iteration 17: which ships qualify for a bonus activation RIGHT NOW —
@@ -301,11 +301,25 @@ export function CombatScreen({
       {/* The static "click an enemy ship..." instruction is gone — onboarding
           clutter every fight after the first. The clickable ship cards
           themselves carry a hover title with the same info. This line now
-          only appears once it has real state to report. */}
-      {!finished && effectivePriority != null && (
-        <p className="hint combat-priority-hint">All guns locked on the marked ship — click it again to release.</p>
-      )}
-      {!finished && convergenceLine && <p className="hint combat-convergence-hint">{convergenceLine}</p>}
+          only appears once it has real state to report.
+          2026-09-08 (player report: "the next round button is super
+          jittery... seems like that action log is bumping it around"): the
+          log wasn't the culprit (it's capped/scrollable and sits BELOW the
+          button already) — these two hint lines are. Both mount/unmount
+          conditionally right above the Next round button, and the
+          convergence line's own text keeps changing length every round once
+          it's active ("in 2 rounds" -> "in 1 round" -> a growing "+N
+          accuracy" that's uncapped) — exactly the run of rounds a long fight
+          is being fought hardest. Every mount/unmount/rewrap shoved the
+          button down or up by a line. Wrapping both in one fixed-height slot
+          (below) makes the button's position independent of which hint (if
+          any) is showing or how long its text is this round. */}
+      <div className="combat-screen__hints">
+        {!finished && effectivePriority != null && (
+          <p className="hint combat-priority-hint">All guns locked on the marked ship — click it again to release.</p>
+        )}
+        {!finished && convergenceLine && <p className="hint combat-convergence-hint">{convergenceLine}</p>}
+      </div>
 
       {/* Round controls sit above the log — the most critical tap target
           shouldn't require scrolling past a growing play-by-play to reach. */}

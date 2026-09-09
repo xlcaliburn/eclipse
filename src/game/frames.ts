@@ -414,7 +414,7 @@ export const FRAMES: Record<FrameId, Frame> = {
     cost: 8,
     rarity: 'common',
     power: 3, // 58.1: slots(3) + TIER_INDEX.common(0)
-    blurb: 'A computer/drive specialist — no dedicated weapon slot.',
+    blurb: 'An accuracy/drive specialist — no dedicated weapon slot.',
   },
   'disruptor-cutter': {
     id: 'disruptor-cutter',

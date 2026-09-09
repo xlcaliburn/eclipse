@@ -29,12 +29,12 @@ import {
 } from './enemies';
 import { drawCounterProtocols } from './counterProtocols';
 import { drawEscalationSchedule } from './escalations';
-import { drawEvent, getEvent, meetsRequirement, nextUnrevealedIndex, resolveEventChoice } from './events';
+import { drawEvent, getEvent, meetsRequirement, resolveEventChoice } from './events';
 import type { EventId } from './events';
 import { getFrame } from './frames';
 import type { FrameId } from './frames';
 import { addHeat, MAX_HEAT } from './heat';
-import { actColumns, bossColumn, generateMap, getNode, globalColumn, laneColumns, maxRows, reachableNodes } from './map';
+import { actColumns, bossColumn, generateMap, getNode, globalColumn, laneColumns, reachableNodes } from './map';
 import type { CargoTag, GameMap, MapPosition } from './map';
 import { CAPTURED_SCHEMATIC_PART_ID, COMMODITY_LOT_PART_ID, isSalvageablePart, PARTS, STARTING_LOADOUT } from './parts';
 import { drawProtocolOffers, hasProtocol } from './protocols';
@@ -51,6 +51,7 @@ import {
   deriveStats,
   everyShipAtUpgradeCap,
   fleetHasWeapon,
+  isMercenary,
   playerShipLabel,
   upgradeRedundantOn,
   withUpgrade,
@@ -193,10 +194,6 @@ export type RunAction =
   | { type: 'NEW_RUN'; seed?: number; mode?: 'daily'; dailyDate?: string }
   | { type: 'LOAD_STATE'; state: RunState };
 
-// How many columns beyond the current vision high-water mark a long-range
-// sweep reveals.
-const SECTOR_SCAN_DEPTH = 2;
-
 // Iteration 48 (fleet orders): the fleet-wide command-point budget ENGAGE
 // seeds into initCombat — see combatEngine.ts's CombatState.commandPoints
 // and the "Fleet orders" section for what a point buys. The Spymaster's
@@ -212,8 +209,10 @@ export const SPYMASTER_COMMAND_POINTS = 3;
 // fleet during the opening exchange (missile phase + cannon round 1) —
 // see combatEngine.ts's CombatState.openingComputerBonus. Exported for the
 // same "one source of truth" reasoning as BASE_COMMAND_POINTS, in case any
-// UI copy wants the number.
-export const SPYMASTER_FOREWARNED_COMPUTER = 1;
+// UI copy wants the number. Iteration 65: transferred from the Spymaster to
+// the Corsair verbatim, alongside the rest of Forewarned — renamed to match,
+// value unchanged.
+export const CORSAIR_FOREWARNED_COMPUTER = 1;
 
 // --- Command drafts (iteration 66: fleet doctrine progression) -----------
 // The fleet "gains experience" as fights won this run — RunStats.fightsWon
@@ -592,11 +591,28 @@ function settleFleetAfterFight(
   const lostShips: string[] = [];
   const survivingFleet: PlayerShipState[] = [];
   fleet.forEach((ship, i) => {
-    // A hired mercenary is good for exactly this one fight — it leaves the
-    // fleet the moment combat resolves regardless of outcome, with no
-    // salvage and no ships-lost entry. It fought; it's not owed anything
-    // beyond that.
-    if (ship.mercenary) return;
+    // Iteration 65: a mercenary now survives combat.mercenaryFightsLeft - 1
+    // fights before it leaves — the Merchant's hires last 3, everyone
+    // else's still last exactly 1 (reducer/shop.ts's mercenaryFights). At
+    // 1 remaining, it leaves exactly as before: no salvage, no ships-lost
+    // entry, gone regardless of outcome. Above 1, it stays in the fleet
+    // like any other survivor (damage persists — it fought, it's dented)
+    // with the counter decremented; a destroyed mercenary is simply gone
+    // either way, same as always.
+    if (isMercenary(ship)) {
+      const shipOutcome = outcome[i];
+      if (shipOutcome.destroyed) return;
+      const fightsLeft = (ship.mercenaryFightsLeft ?? 1) - 1;
+      if (fightsLeft <= 0) return;
+      survivingFleet.push({
+        ...ship,
+        damage: shipOutcome.endDamage,
+        mercenaryFightsLeft: fightsLeft,
+        kills: (ship.kills ?? 0) + fightStats.kills[i],
+        fightsSurvived: (ship.fightsSurvived ?? 0) + 1,
+      });
+      return;
+    }
     const shipOutcome = outcome[i];
     // Iteration 28 (Ghost fleet protocol): a ship that would be destroyed
     // survives critically damaged instead — no resolver change needed,
@@ -682,89 +698,6 @@ function applyPostFightHeal(
 // Vision extends further per pick for the Spymaster.
 function visionStep(state: RunState): number {
   return state.commanderId === 'spymaster' ? 2 : 1;
-}
-
-// --- Intelligence (the Spymaster's whole identity) -------------------------
-// There is no intel currency and no info broker. Instead the Spymaster is
-// handed one free piece of intelligence after every combat win. The draw is
-// taken only from options that would actually reveal something, so a late
-// run never rolls a dud.
-
-type RevealKind = 'dossier' | 'sector-scan' | 'deep-scan' | 'escalation';
-
-// Lanes that still hide at least one node the player cannot already see.
-// Iteration 32: row count generalized from a hardcoded 3 to `maxRows` —
-// act 2's chart is 4 lanes wide, not 3.
-function scannableRows(state: RunState): number[] {
-  const columns = actColumns(state.map, state.act);
-  const rows: number[] = [];
-  for (let row = 0; row < maxRows(columns); row++) {
-    for (let col = 0; col < laneColumns(state.act); col++) {
-      if (!columns[col][row]) continue;
-      if (col <= state.visionCol) continue;
-      if (state.revealedNodes.some((p) => p.col === col && p.row === row)) continue;
-      rows.push(row);
-      break;
-    }
-  }
-  return rows;
-}
-
-function availableReveals(state: RunState): RevealKind[] {
-  const kinds: RevealKind[] = [];
-  if (!state.bossRevealed) kinds.push('dossier');
-  if (state.visionCol < laneColumns(state.act) - 1) kinds.push('sector-scan');
-  if (scannableRows(state).length > 0) kinds.push('deep-scan');
-  if (nextUnrevealedIndex(state) !== -1) kinds.push('escalation');
-  return kinds;
-}
-
-// Applies one random still-useful reveal. Returns the state unchanged (and
-// no text) once there is nothing left to learn.
-function grantIntel(state: RunState, rng: RngFn): { state: RunState; text?: string } {
-  const kinds = availableReveals(state);
-  if (kinds.length === 0) return { state };
-  const kind = kinds[Math.floor(rng() * kinds.length)];
-
-  switch (kind) {
-    case 'dossier':
-      return {
-        state: { ...state, bossRevealed: true },
-        text: 'Intercepted traffic identifies the boss waiting at the end of the sector.',
-      };
-    case 'sector-scan':
-      return {
-        state: { ...state, visionCol: state.visionCol + SECTOR_SCAN_DEPTH },
-        text: 'A long-range sweep resolves two more columns of the chart.',
-      };
-    case 'deep-scan': {
-      const rows = scannableRows(state);
-      const row = rows[Math.floor(rng() * rows.length)];
-      const columns = actColumns(state.map, state.act);
-      const newlyRevealed: MapPosition[] = [];
-      for (let col = 0; col < laneColumns(state.act); col++) {
-        if (columns[col][row]) newlyRevealed.push({ col, row });
-      }
-      return {
-        state: { ...state, revealedNodes: [...state.revealedNodes, ...newlyRevealed] },
-        text: `Deep scan charts lane ${row + 1} end to end.`,
-      };
-    }
-    case 'escalation': {
-      const index = nextUnrevealedIndex(state);
-      const escalations = state.escalations.map((e, i) => (i === index ? { ...e, revealed: true } : e));
-      return {
-        state: { ...state, escalations },
-        text: 'Decrypted orders reveal the enemy fleet’s next upgrade.',
-      };
-    }
-  }
-}
-
-// Only the Spymaster gathers intelligence; everyone else fights blind.
-function grantCommanderIntel(state: RunState, rng: RngFn): { state: RunState; text?: string } {
-  if (state.commanderId !== 'spymaster') return { state };
-  return grantIntel(state, rng);
 }
 
 function pickFromPool(pool: EnemyDef[], rng: RngFn): EnemyDef {
@@ -1126,7 +1059,7 @@ export function runReducer(state: RunState, action: RunAction): RunState {
       // step. Equipping one also stamps the "bought at" column here now,
       // since that's when it actually starts occupying a slot.
       if (action.partId === COMMODITY_LOT_PART_ID) {
-        if (ship.mercenary) return state;
+        if (isMercenary(ship)) return state;
         const fleet = mapShip(state.fleet, action.shipIndex, (s) => ({
           ...s,
           equipped: [...s.equipped, action.partId],
@@ -1149,7 +1082,7 @@ export function runReducer(state: RunState, action: RunAction): RunState {
       // binds when action.partId is a reactor the rest of the loadout was
       // relying on (ship.ts's canUnequip). Every other removal was already
       // guaranteed legal (freeing a slot/draw can't make a layout worse).
-      if (!canUnequip(ship.frameId, ship.equipped, action.partId)) return state;
+      if (!canUnequip(ship.frameId, ship.equipped, action.partId, ship.mark)) return state;
       const equipped = removeOnce(ship.equipped, action.partId);
       // Re-tuned 2026-08-04: removing a hull part should cost max HP, not
       // current HP — a ship sitting on damage should absorb the reduction
@@ -1215,10 +1148,13 @@ export function runReducer(state: RunState, action: RunAction): RunState {
         // reads commanderId itself; this is the one place the doctrine
         // becomes two resolved numbers/flags, same pattern the protocol
         // flags just above already use.
+        // Iteration 65: Forewarned (openingComputerBonus) transferred to
+        // the Corsair verbatim — exploitEnabled/commandPoints stay
+        // Spymaster-only, unrelated to the alpha/speed doctrine that moved.
         {
           commandPoints: state.commanderId === 'spymaster' ? SPYMASTER_COMMAND_POINTS : BASE_COMMAND_POINTS,
           exploitEnabled: state.commanderId === 'spymaster',
-          openingComputerBonus: state.commanderId === 'spymaster' ? SPYMASTER_FOREWARNED_COMPUTER : 0,
+          openingComputerBonus: state.commanderId === 'corsair' ? CORSAIR_FOREWARNED_COMPUTER : 0,
           // Iteration 66 (fleet doctrine progression): this run's earned
           // order set — see combatEngine.ts's own comment on
           // CombatOrderOptions.knownOrders for the no-SAVE_VERSION-bump
@@ -1276,10 +1212,23 @@ export function runReducer(state: RunState, action: RunAction): RunState {
       // damage totals. Computed once here, folded into every branch below.
       const fightStats = attributeFightStats(state.combat.log, state.fleet.length);
       const baseStats = state.runStats ?? emptyRunStats();
+      // Iteration 65 (the Breaker): +1cr per enemy ship destroyed, on ANY
+      // combat resolution — a loss that still took ships down pays out too
+      // (see fightStats.kills, the same per-ship attribution every other
+      // branch below already reads). Summed once here since every branch
+      // needs it, not just the win path.
+      const breakerBounty = state.commanderId === 'breaker' ? fightStats.kills.reduce((a, b) => a + b, 0) : 0;
 
       if (outcome.winner === 'enemy') {
         const runStats = mergeRunStats(baseStats, fightStats);
-        return { ...state, phase: 'defeat', pendingAmbushBonus: undefined, runStats, rngCounter: nextCounter() };
+        return {
+          ...state,
+          phase: 'defeat',
+          credits: state.credits + breakerBounty,
+          pendingAmbushBonus: undefined,
+          runStats,
+          rngCounter: nextCounter(),
+        };
       }
 
       // 14.3: a win-conditional bonus from an event ambush (e.g. the
@@ -1358,6 +1307,7 @@ export function runReducer(state: RunState, action: RunAction): RunState {
           phase: 'victory',
           fleet: bossHealedFleet,
           inventory,
+          credits: state.credits + breakerBounty,
           combat: undefined,
           pendingAmbushBonus: undefined,
           heat: heatAfterWin,
@@ -1374,7 +1324,7 @@ export function runReducer(state: RunState, action: RunAction): RunState {
         // reward for beating it, on top of these credits — a boss kill
         // used to be worth nothing more than a slightly bigger paycheck.
         const salvageRigsBonus = hasProtocol(state.protocols, 'salvage-rigs') ? 2 : 0;
-        const creditsEarned = eliteReward(globalCol, state.act) + salvageRigsBonus;
+        const creditsEarned = eliteReward(globalCol, state.act) + breakerBounty + salvageRigsBonus;
         // Iteration 28 (Protocols): the act-1 boss's one-time augment draft
         // — drawn right here, the moment the boss is actually beaten (same
         // 9.1 discipline as a combat seed: a reload before the draft is
@@ -1499,7 +1449,8 @@ export function runReducer(state: RunState, action: RunAction): RunState {
       // here via `baseReward` above — this stacks on top the same way
       // merchantBonus does).
       const salvageRigsBonus = hasProtocol(state.protocols, 'salvage-rigs') ? 2 : 0;
-      const creditsEarned = baseReward + merchantBonus + eliteOrCommandBonus + ambushBonusCredits + salvageRigsBonus;
+      const creditsEarned =
+        baseReward + merchantBonus + breakerBounty + eliteOrCommandBonus + ambushBonusCredits + salvageRigsBonus;
       const credits = state.credits + creditsEarned;
       // Iteration 39 trimmed the elite pool to 2 entries (optics, salvage);
       // both were removed outright 2026-08-07 (see upgrades.ts), so elites
@@ -1509,14 +1460,9 @@ export function runReducer(state: RunState, action: RunAction): RunState {
       // above didn't already give the schematic — see its own comment.
       const upgradeOptions = isElite && !eliteGetsSchematic ? randomUpgradeIds(3, rng) : undefined;
 
-      // The Spymaster's free intelligence, drawn from the same rng stream so
-      // the whole run stays reproducible from its seed.
-      const intelDraw = grantCommanderIntel(state, rng);
-
       const pendingReward: RewardSummary = {
         credits: creditsEarned,
         creditsTotal: credits,
-        intelText: intelDraw.text,
         salvagedParts,
         lostShips,
         upgradeOptions,
@@ -1524,7 +1470,7 @@ export function runReducer(state: RunState, action: RunAction): RunState {
       };
 
       return withFlagshipRecoveryGate(state.fleet, {
-        ...intelDraw.state,
+        ...state,
         ...chainEffectPatch,
         phase: 'reward',
         fleet: healedFleet,
@@ -1695,9 +1641,9 @@ export function runReducer(state: RunState, action: RunAction): RunState {
       // matching the "mercenaries are never touched by a protocol" rule
       // stated in plans/iteration-28.md.
       if (chosen === 'lone-flagship') {
-        const escorts = state.fleet.filter((s) => s.frameId !== 'cruiser' && !s.mercenary);
+        const escorts = state.fleet.filter((s) => s.frameId !== 'cruiser' && !isMercenary(s));
         const scrapValue = escorts.reduce((sum, s) => sum + hullScrapValue(s.frameId), 0);
-        const fleet = state.fleet.filter((s) => s.frameId === 'cruiser' || s.mercenary);
+        const fleet = state.fleet.filter((s) => s.frameId === 'cruiser' || isMercenary(s));
         return { ...resolved, fleet, credits: state.credits + scrapValue };
       }
 
@@ -1895,4 +1841,45 @@ export function runReducer(state: RunState, action: RunAction): RunState {
     default:
       return state;
   }
+}
+
+// Spymaster Foreknowledge (iteration 65.3): what WOULD this option do? A
+// pure preview — mirrors EVENT_CHOOSE's own guards exactly, then runs
+// resolveEventChoice against the same rng a real dispatch would use.
+// `runRng(state)` replays from `state.map.seed` up to `state.rngCounter`
+// draws and does NOT itself advance `state.rngCounter` — only a caller that
+// commits `rngCounter: nextCounter()` does that (EVENT_CHOOSE is the only
+// one). So calling `runRng(state)` again here, from the same `state`, starts
+// at exactly the same point in the sequence: same seed + same counter +
+// same choiceIndex + same selection ⇒ byte-identical outcomeText to what
+// EVENT_CHOOSE would actually commit. This function never calls
+// `nextCounter()`, so `state.rngCounter` is provably untouched by a preview
+// — the correctness pin this feature's whole contract rests on (see
+// reducer.test.ts).
+// Lives here, not events.ts: it needs `runRng`, which lives in rng.ts and is
+// re-derived from RunState — events.ts importing reducer.ts would cycle.
+// Returns null when there's nothing to show: wrong phase, already resolved,
+// no such option, an unmet requirement, or a chooseShip/choosePart option
+// with no selection yet (opts empty) — the picker hasn't chosen a candidate
+// to preview.
+export function previewEventOutcome(
+  state: RunState,
+  choiceIndex: number,
+  opts: { shipIndex?: number; partId?: PartId } = {},
+): string | null {
+  if (state.phase !== 'event' || !state.currentEvent) return null;
+  if (state.currentEvent.outcomeText !== undefined) return null;
+  const def = getEvent(state.currentEvent.eventId);
+  const option = def.options[choiceIndex];
+  if (!option) return null;
+  if (option.requirement && !meetsRequirement(option.requirement, state)) return null;
+  if (option.chooseShip && (opts.shipIndex === undefined || !state.fleet[opts.shipIndex])) return null;
+  if (option.choosePart && (opts.partId === undefined || !state.inventory.includes(opts.partId))) return null;
+
+  const { rng } = runRng(state);
+  const { outcomeText } = resolveEventChoice(state.currentEvent.eventId, choiceIndex, state, rng, {
+    shipIndex: opts.shipIndex,
+    partId: opts.partId,
+  });
+  return outcomeText;
 }

@@ -29,7 +29,7 @@ import { hasProtocol } from '../protocols';
 import type { ProtocolId } from '../protocols';
 import type { RngFn } from '../rng';
 import type { RunAction } from '../reducer';
-import { commissionedFleetSize } from '../ship';
+import { commissionedFleetSize, isMercenary } from '../ship';
 import { shipName } from '../shipNames';
 import type { PartId, PlayerShipState, Rarity, RunState } from '../types';
 import { mapShip, removeOnce } from '../util';
@@ -37,7 +37,10 @@ import { mapShip, removeOnce } from '../util';
 // Iteration 41: 6 -> 8 — one more weapon slot, one more defense slot, to
 // match the roster's own growth (light-missile joining the weapon pool,
 // etc.) without either category crowding out the other.
-export const SHOP_OFFER_COUNT = 8;
+// Iteration 67.2: 8 -> 9 — reactors get their own dedicated stratum slot
+// instead of sharing the systems slot with computers/drives (see
+// REACTOR_POOL below); this closes 58.4's open question #1.
+export const SHOP_OFFER_COUNT = 9;
 
 // A purchased ship arrives pre-fitted with a small stat loadout — never an
 // identity part. Iteration 36: hulls stopped bundling a specific part
@@ -133,6 +136,16 @@ const MERCHANT_MERCENARY_COST = 3;
 export function mercenaryCost(commanderId: CommanderId | undefined): number {
   return commanderId === 'merchant' ? MERCHANT_MERCENARY_COST : BASE_MERCENARY_COST;
 }
+// Iteration 65: a hire is good for this many combat resolutions (see
+// types.ts's PlayerShipState.mercenaryFightsLeft, decremented in reducer.ts's
+// settleFleetAfterFight) — 1 for everyone except the Merchant, whose
+// mercenaries stay for 3, incentivizing more shop visits the same way the
+// cargo/hire discounts already do.
+const BASE_MERCENARY_FIGHTS = 1;
+export const MERCHANT_MERC_FIGHTS = 3;
+export function mercenaryFights(commanderId: CommanderId | undefined): number {
+  return commanderId === 'merchant' ? MERCHANT_MERC_FIGHTS : BASE_MERCENARY_FIGHTS;
+}
 const MERCENARY_SHIP_NAME = 'Mercenary escort';
 // Exported so ShopScreen can preview what the hire actually arrives
 // fitted with (weapon + dice) — one source of truth, not a hardcoded
@@ -214,12 +227,19 @@ export function frameCost(
 // duplicates were possible too, not just the double weapon/defense draws.
 const WEAPON_POOL = PARTS.filter((p) => p.type === 'weapon');
 const DEFENSE_POOL = PARTS.filter((p) => p.type === 'shield' || p.type === 'hull');
-// Iteration 58.4: reactors join the computer/drive stratum (renamed from
-// COMPUTER_DRIVE_POOL) — that slot is 1-of-8 shop offers, unchanged this
-// iteration (58.4's own "do NOT change stratum counts" instruction); how
-// often that's enough exposure for a reactor specifically is 58's own open
-// question #1, not something to fix here.
-const SYSTEMS_POOL = PARTS.filter((p) => p.type === 'computer' || p.type === 'drive' || p.type === 'reactor');
+// Iteration 58.4: reactors joined the computer/drive stratum (renamed from
+// COMPUTER_DRIVE_POOL) — that slot was 1-of-8 shop offers, and how often
+// that was enough exposure for a reactor specifically was 58's own open
+// question #1. CLOSED by 67.2: reactors get their own dedicated slot below
+// (REACTOR_POOL) — SYSTEMS_POOL reverts to computer + drive only.
+const SYSTEMS_POOL = PARTS.filter((p) => p.type === 'computer' || p.type === 'drive');
+// Iteration 67.2: reactors' own stratum — one guaranteed reactor draw every
+// store visit (the tier roll IS the reactor pick, since there's exactly one
+// reactor part per rarity tier), fixing both the general "+3 power items are
+// sparse" complaint and the Admiral's near-total lockout (SIGNATURE_SLOT.
+// admiral overwrote the old shared systems slot; the reactor slot isn't the
+// Admiral's signature slot, so it's untouched).
+const REACTOR_POOL = PARTS.filter((p) => p.type === 'reactor');
 const ACTIVE_POOL = PARTS.filter((p) => p.active);
 
 // Iteration 36 (rarity): shop odds per offer slot — legendary finds are
@@ -292,11 +312,15 @@ function drawRarityWeighted<Id extends string, T extends { id: Id; rarity: Rarit
 // for the Merchant: 21.2 covers their doctrine entirely via the commodity
 // lot (already guaranteed by commodityLotCap/commodityLotBuyCost) and the
 // mercenary discount, with no additional part.
+// Iteration 65: the Corsair (Homing missile) and the Breaker (Gauss lance)
+// join, per each commander's own kit (commanders.ts).
 const SIGNATURE_PART: Partial<Record<CommanderId, PartId>> = {
   engineer: 'dcbay',
   spymaster: 'cloak',
   warlord: 'siege',
   admiral: 'uplink2',
+  corsair: 'homing',
+  breaker: 'lance',
 };
 const SIGNATURE_DISCOUNT = 2;
 
@@ -306,11 +330,19 @@ const SIGNATURE_DISCOUNT = 2;
 // weapon slot, one defense slot, etc. either way). Index into the fixed
 // 8-slot layout drawShopOffers builds below (iteration 41: 3 weapon / 3
 // defense / 1 computer-drive / 1 active).
+// Iteration 67.2: engineer's slot 7 -> 8 — the active slot moved one index
+// to the right when the reactor stratum was inserted at 7. Admiral stays at
+// 6 (the systems slot, computer/drive only now); that pre-existing overwrite
+// problem for computers/drives is unchanged and out of scope (67.5), but it
+// no longer touches reactors at all — those are guaranteed every visit via
+// their own slot 7, regardless of SIGNATURE_SLOT.
 const SIGNATURE_SLOT: Partial<Record<CommanderId, number>> = {
-  engineer: 7, // dcbay: hull + active -> the active slot
+  engineer: 8, // dcbay: hull + active -> the active slot
   spymaster: 3, // cloak: shield -> the first defense slot
   warlord: 0, // siege: weapon -> the first weapon slot
   admiral: 6, // uplink2: computer + active -> the computer/drive slot
+  corsair: 1, // homing: weapon -> the second weapon slot (warlord holds 0)
+  breaker: 2, // lance: weapon -> the third weapon slot
 };
 
 // Iteration 28 (Munitions contracts): a flat -2cr on every part in every
@@ -369,18 +401,18 @@ export function markUpgradeCost(
 
 // Every rule a legal mark upgrade must hold: a SHIPYARD visit specifically
 // (marks are a shipyard-only purchase, same "trade a ship up" identity the
-// refit had), not a mercenary (a one-fight rental takes no permanent
-// investment, the standing rule every other permanent upgrade already
-// follows), and not already at the mark III cap. Unlike the old refit's
-// canRefit, there is no Flagship ban and no shopFrameOffers/rarity gate —
-// a mark isn't a hull PURCHASE (frameId never changes, so none of the
-// invariants that forbade refitting the Flagship apply — see
-// withFlagshipRecoveryGate/Lone flagship/SCUTTLE_SHIP's own comments,
-// none of which this touches), and it isn't drawn from a limited-stock
-// offer list the way a fresh hull or a refit target was.
+// refit had), not a mercenary (a rental — 1 fight for most commanders, 3 for
+// the Merchant (65.2) — takes no permanent investment, the standing rule
+// every other permanent upgrade already follows), and not already at the
+// mark III cap. Unlike the old refit's canRefit, there is no Flagship ban
+// and no shopFrameOffers/rarity gate — a mark isn't a hull PURCHASE (frameId
+// never changes, so none of the invariants that forbade refitting the
+// Flagship apply — see withFlagshipRecoveryGate/Lone flagship/SCUTTLE_SHIP's
+// own comments, none of which this touches), and it isn't drawn from a
+// limited-stock offer list the way a fresh hull or a refit target was.
 export function canUpgradeMark(shopKind: 'store' | 'shipyard' | undefined, ship: PlayerShipState): boolean {
   if (shopKind !== 'shipyard') return false;
-  if (ship.mercenary) return false;
+  if (isMercenary(ship)) return false;
   return (ship.mark ?? 1) < 3;
 }
 
@@ -392,6 +424,11 @@ export function canUpgradeMark(shopKind: 'store' | 'shipyard' | undefined, ship:
 // separate systems, not a bug.
 // Iteration 41: 8 slots — 3 weapon / 3 defense / 1 computer-drive / 1
 // active (was 2/2/1/1) — bumped alongside SHOP_OFFER_COUNT.
+// Iteration 67.2: 9 slots — 3 weapon / 3 defense / 1 systems / 1 reactor /
+// 1 active. The reactor draw goes through the same drawRarityWeighted as
+// every other slot, but REACTOR_POOL has exactly one part per rarity tier,
+// so the tier roll IS the reactor pick (the fallback walk never triggers —
+// no other pool can have taken a reactor before this draw runs).
 // Exported for direct testing of the draw's uniqueness invariants across
 // many seeds — the old test drove this via repeated REROLL actions
 // (removed 2026-08-08), which is no longer available as a mechanism.
@@ -405,6 +442,7 @@ export function drawShopOffers(rng: RngFn, commanderId?: CommanderId, protocols?
     drawRarityWeighted(DEFENSE_POOL, taken, rng),
     drawRarityWeighted(DEFENSE_POOL, taken, rng),
     drawRarityWeighted(SYSTEMS_POOL, taken, rng),
+    drawRarityWeighted(REACTOR_POOL, taken, rng),
     drawRarityWeighted(ACTIVE_POOL, taken, rng),
   ];
   const trimmed = hasProtocol(protocols, 'armada-mandate') ? offers.slice(0, SHOP_OFFER_COUNT - 1) : offers;
@@ -688,7 +726,7 @@ export function handleShopAction(state: RunState, action: ShopAction): RunState 
             name: MERCENARY_SHIP_NAME,
             kills: 0,
             fightsSurvived: 0,
-            mercenary: true,
+            mercenaryFightsLeft: mercenaryFights(state.commanderId),
           },
         ],
         // Deliberately NOT counted against shipsCommissioned — the naming
